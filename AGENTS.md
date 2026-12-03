@@ -17,7 +17,7 @@ Important: also read `AGENTS.local.md` if present (gitignored personal learnings
 
 ## Required User Agreement
 
-Before editing files, committing, pushing, or opening a PR, show the human you're working with this notice and wait for an explicit yes in the current conversation:
+Before editing files, committing, pushing, or opening a PR in the wled/WLED repo, show the human you're working with this notice and wait for an explicit yes in the current conversation:
 
 > WLED welcomes AI-assisted contributions, but not unreviewed ones. I'll only edit, commit, push, or open a PR once you confirm you'll review, understand, and take responsibility for the result. Do you agree?
 
@@ -184,8 +184,9 @@ See docs/cpp.instructions.md section Error Handling for more information.
 - Use `PSTR()` with `DEBUG_PRINTF_P()` for format strings
 - Avoid `String` in hot paths; acceptable in config/setup code
 - Use `d_malloc()` (DRAM-preferred) / `p_malloc()` (PSRAM-preferred) for allocation
+- Prefer WLED allocation functions over plain `new`/`delete` for non-trivial and larger C++ objects; see [object lifetime guidance](docs/cpp.instructions.md#memory). Use placement new and explicit destruction when needed.
+- `d_realloc_malloc()` / `p_realloc_malloc()` don't guarantee that the previous data (before resizing) is preserved or copied
 - Use `memmove()` for shifting the contents of a buffer left or right, or when the source and target ranges can overlap
-- Use `memcpy()`/`memcpy_P()` only when the source and target ranges are separate
 - No VLAs — use fixed arrays or heap allocation
 - Call `reserve()` on strings/vectors to pre-allocate and avoid fragmentation
 
