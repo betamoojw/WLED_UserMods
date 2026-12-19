@@ -91,6 +91,7 @@ static void handleDDPPacket(e131_packet_t* p, size_t packetLen) {
 
   ddpSeenPush |= push;
   if (!ddpSeenPush || push) { // if we've never seen a push, or this is one, render display
+    e131NewDataPushed = push;
     e131NewData = true;
     int sn = p->sequenceNum & 0xF;
     if (sn) e131LastSequenceNumber[0] = sn;
@@ -162,7 +163,7 @@ void handleE131Packet(e131_packet_t* p, IPAddress clientIP, byte protocol, size_
   unsigned previousUniverses = uni - e131Universe;
 
   if (e131SkipOutOfSequence)
-    if (seq < e131LastSequenceNumber[previousUniverses] && seq > 20 && e131LastSequenceNumber[previousUniverses] < 250){
+    if (seq < e131LastSequenceNumber[previousUniverses] && seq > 20 && e131LastSequenceNumber[previousUniverses] < 250){  // ToDO: fix the code. Currently we have unsequenced "holes" at both ends
       DEBUG_PRINTF_P(PSTR("skipping E1.31 frame (last seq=%d, current seq=%d, universe=%d)\n"), e131LastSequenceNumber[previousUniverses], seq, uni);
       return;
     }
@@ -380,11 +381,13 @@ void handleDMXData(uint16_t uni, uint16_t dmxChannels, uint8_t* e131_data, uint8
       break;
   }
 
+  e131NewDataPushed = false;
   e131NewData = true;
 }
 
 static void handleArtnetPollReply(IPAddress ipAddress) {
   ArtPollReply artnetPollReply;
+  memset(&artnetPollReply, 0, sizeof(ArtPollReply)); // zero the reply initially so it does not contain trailing junk.
   prepareArtnetPollReply(&artnetPollReply);
 
   unsigned startUniverse = e131Universe;

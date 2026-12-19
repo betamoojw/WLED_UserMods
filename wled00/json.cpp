@@ -1334,6 +1334,8 @@ void respondModeData(AsyncWebServerRequest* request) {
         ++fx_index; // we're really done
       }
 
+      // buffer full, but effect list is not complete, try again on next ACK/poll.
+      if ((bytes_written == 0) && (fx_index <= strip.getModeCount())) return RESPONSE_TRY_AGAIN;
       return bytes_written;
   });
 }
@@ -1421,7 +1423,7 @@ void serveJson(AsyncWebServerRequest* request)
     case json_target::nodes:
       serializeNodes(lDoc); break;
     case json_target::palettes:
-      serializePalettes(lDoc, request->hasParam(F("page")) ? request->getParam(F("page"))->value().toInt() : 0); break;
+      serializePalettes(lDoc, request->hasParam(F("page")) ? max(0L, request->getParam(F("page"))->value().toInt()) : 0); break; // page parameter must not be negative
     case json_target::effects:
       serializeModeNames(lDoc); break;
     case json_target::networks:

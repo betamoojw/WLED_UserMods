@@ -64,13 +64,13 @@ static void reset(int8_t blend = 0) {
   WLEDGamma::calcGammaTable(1.0f);
 }
 
-static BusDigital& addOutput(uint8_t type, uint8_t mA = 100, uint16_t limit = 0, BusChannelLayout layout = {}) {
+static BusDigital& addOutput(uint8_t type, uint8_t mA = 100, uint16_t limit = 0, WLEDpixelBus::BusProperties layout = {}) {
   BusConfig config;
   config.type = type;
   config.start = config.pins[0] = BusManager::busses.size();
   config.milliAmpsPerLed = mA;
   config.milliAmpsMax = limit;
-  config.channels = layout;
+  config.properties = layout;
   auto bus = std::make_unique<BusDigital>(config);
   bus->begin();
   if (!bus->isOk()) throw std::runtime_error("Memory LED bus failed to initialize");
@@ -136,7 +136,7 @@ static void testMultipleOutputs() {
 // A WWA type with a configured map can drive RGB, not necessarily duplicated WW.
 static void testCustomWwaLayout() {
   reset();
-  BusChannelLayout layout;
+  WLEDpixelBus::BusProperties layout;
   layout.custom = true;
   layout.numChannels = 4;
   layout.channelMap[0] = layout.channelMap[3] = WLEDpixelBus::CH_R;
@@ -153,11 +153,32 @@ static void testCustomWwaLayout() {
         "custom WWA does not bypass ABL just because it has no warm or cold white");
 }
 
+// Compare the encoded white slot with the ABL estimate without changing the saved map.
+static void testSingleWhiteSource() {
+  for (auto source : {WLEDpixelBus::CH_WW, WLEDpixelBus::CH_CW}) {
+    reset();
+    WLEDpixelBus::BusProperties layout;
+    layout.custom = true;
+    layout.numChannels = 3;
+    layout.channelMap[0] = WLEDpixelBus::CH_R;
+    layout.channelMap[1] = source;
+    layout.channelMap[2] = WLEDpixelBus::CH_UNUSED;
+    auto& bus = addOutput(TYPE_WS2812_RGB, 100, 0, layout);
+    BusManager::setMilliampsMax(MA_FOR_ESP + 100);
+    BusManager::initializeABL();
+    BusManager::setPixelColor(0, RGBW32(0, 0, 0, 255));
+    bus.estimateCurrent();
+    check(bus.getBusProperties().channelMap[1] == source, "preserve the configured white source");
+    check(outputs[0]->channel(1) == 255 && bus.getUsedCurrent() == 51, "lone WW or CW draws as full white");
+  }
+}
+
 int main() {
   testGamma();
   testCctModels();
   testMultipleOutputs();
   testCustomWwaLayout();
+  testSingleWhiteSource();
   std::printf("Digital Bus output: %u checks, %u failures\n", checks, failures);
   return failures ? 1 : 0;
 }

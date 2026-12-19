@@ -115,7 +115,8 @@ inline uint8_t bri=128, briLast=128, colPri[4] = {};
 #define B(c) uint8_t(c)
 #define W(c) uint8_t((c)>>24)
 struct Segment { uint8_t mode=0; uint32_t colors[3]={}; void setColor(unsigned n,uint32_t c) { colors[n]=c; } void setMode(uint8_t m) { mode=m; } };
-struct Strip { Segment segment; Segment& getMainSegment() { return segment; } uint8_t getBrightness() { return bri; } unsigned getModeCount() { return 2; } const char* getEffectName(unsigned) { return "Test effect"; } };
+using std::max;
+struct Strip { Segment segment; Segment& getMainSegment() { return segment; } uint8_t getBrightness() { return bri; } unsigned getModeCount() { return 2; } const char* getEffectName(unsigned) { return "Test effect"; } void waitForBus() {} };
 inline Strip strip;
 #define SEGCOLOR(n) strip.segment.colors[n]
 inline void stateUpdated(uint8_t) { ++stateCalls; }

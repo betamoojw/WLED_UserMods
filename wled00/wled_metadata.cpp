@@ -44,11 +44,12 @@ constexpr uint32_t djb2_hash_constexpr(const char* str, uint32_t hash = 5381) {
 
 /**
  * Runtime DJB2 hash function for validation
+ * Bounded to guarantee never reading past the end of the string or buffer
  */
-inline uint32_t djb2_hash_runtime(const char* str) {
+inline uint32_t djb2_hash_runtime(const char* str, size_t maxLen) {
     uint32_t hash = 5381;
-    while (*str) {
-        hash = ((hash << 5) + hash) + *str++;
+    for (const char* end = str + maxLen; (str < end) && *str; ++str) {
+        hash = ((hash << 5) + hash) + *str;
     }
     return hash;
 }
@@ -108,7 +109,7 @@ bool findWledMetadata(const uint8_t* binaryData, size_t dataSize, wled_metadata_
         if (!memchr(candidate.release_name, '\0', sizeof(candidate.release_name))) continue;
 
         // Validate hash using runtime function
-        uint32_t expected_hash = djb2_hash_runtime(candidate.release_name);
+        uint32_t expected_hash = djb2_hash_runtime(candidate.release_name, sizeof(candidate.release_name));
         if (candidate.hash != expected_hash) {
           DEBUG_PRINTF_P(PSTR("Found WLED structure at offset %u but hash mismatch\n"), offset);
           continue;
@@ -117,8 +118,8 @@ bool findWledMetadata(const uint8_t* binaryData, size_t dataSize, wled_metadata_
         // Valid structure found - copy entire structure
         *extractedDesc = candidate;
         
-        DEBUG_PRINTF_P(PSTR("Extracted WLED structure at offset %u: '%s'\n"), 
-                      offset, extractedDesc->release_name);
+        DEBUG_PRINTF_P(PSTR("Extracted WLED structure at offset %u: '%.*s'\n"), 
+                      offset, (int)sizeof(extractedDesc->release_name), extractedDesc->release_name);
         return true;
       }
     }
