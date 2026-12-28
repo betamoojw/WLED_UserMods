@@ -81,16 +81,19 @@ static int16_t knx_step_delta(uint8_t nibble, uint16_t maxVal) {
 
 // ---- Small helper registration shims to reduce lambda repetition ----
 // Registers a 1-byte inbound object (if ga!=0) and wires a simple callback taking the first byte.
-static void register1ByteHandler(uint16_t ga, DptMain dpt, std::function<void(uint8_t)> cb) {
+// Share one KNX callback type and capture only two pointers, without a nested std::function.
+using KnxByteHandler = void (*)(KnxIpUsermod&, uint8_t);
+static void register1ByteHandler(KnxIpUsermod* mod, uint16_t ga, DptMain dpt, KnxByteHandler cb) {
   if (!ga) return;
   KNX.addGroupObject(ga, dpt, false, true);
-  KNX.onGroup(ga, [cb](uint16_t, DptMain, KnxService svc, const uint8_t* p, uint8_t len) {
-    if (svc == KnxService::GroupValue_Write && p && len >= 1) cb(p[0]);
+  KNX.onGroup(ga, [mod, cb](uint16_t, DptMain, KnxService svc, const uint8_t* p, uint8_t len) {
+    if (svc == KnxService::GroupValue_Write && p && len >= 1) cb(*mod, p[0]);
   });
 }
 
 // Registers a DPT 5.001 (Scaling 0..100%) inbound object and passes pct (0..100) to cb
-static void registerScalingHandler(uint16_t ga, std::function<void(uint8_t)> cb) {
+template<typename Callback>
+static void registerScalingHandler(uint16_t ga, Callback cb) {
   if (!ga) return;
   KNX.addGroupObject(ga, DptMain::DPT_5xx, false, true);
   KNX.onGroup(ga, [cb](uint16_t, DptMain, KnxService svc, const uint8_t* p, uint8_t len) {
@@ -102,7 +105,8 @@ static void registerScalingHandler(uint16_t ga, std::function<void(uint8_t)> cb)
 }
 
 // Registers a multi-byte inbound object (if ga!=0) and wires a callback taking pointer to payload (len already checked).
-static void registerMultiHandler(uint16_t ga, DptMain dpt, uint8_t minLen, std::function<void(const uint8_t*)> cb) {
+template<typename Callback>
+static void registerMultiHandler(uint16_t ga, DptMain dpt, uint8_t minLen, Callback cb) {
   if (!ga) return;
   KNX.addGroupObject(ga, dpt, false, true);
   KNX.onGroup(ga, [cb, minLen](uint16_t, DptMain, KnxService svc, const uint8_t* p, uint8_t len) {

@@ -33,7 +33,6 @@ void KnxIpUsermod::setup() {
   _gaPlanValid = validateSegmentGAs();
   if (_gaPlanValid) registerSegmentKOs();
 }
-void KnxIpUsermod::addToConfig(JsonObject&) {}
 void KnxIpUsermod::addToJsonInfo(JsonObject&) {}
 void KnxIpUsermod::appendConfigData(Print&) {}
 void KnxIpUsermod::scheduleStatePublish() {}
@@ -71,7 +70,97 @@ static void check(bool result, const char* label) {
 static void setAddress(char* target, const char* value) {
   std::snprintf(target, 16, "%s", value);
 }
+
+// Check the on-device schema independently of the production field descriptors.
+static void testSavedAddresses(bool legacy) {
+  const char* const inputs[] = {
+    "power", "bri", "r", "g", "b", "w", "cct", "ww", "cw", "h", "s", "v", "fx", "preset",
+    "rgb", "hsv", "rgbw", "time", "date", "datetime", "bri_rel", "r_rel", "g_rel", "b_rel",
+    "w_rel", "ww_rel", "cw_rel", "h_rel", "s_rel", "v_rel", "fx_rel", "rgb_rel", "hsv_rel", "rgbw_rel"
+  };
+  const char* const outputs[] = {
+    "power", "bri", "r", "g", "b", "w", "cct", "ww", "cw", "h", "s", "v", "fx", "preset",
+    "rgb", "hsv", "rgbw", "Internal_Temperature", "Temperature_Sensor",
+    "Internal_Temperature_Alarm", "Temperature_Sensor_Alarm"
+  };
+  KnxIpUsermod mod;
+  DynamicJsonDocument source(16384), saved(16384);
+  JsonObject root = source.to<JsonObject>();
+  JsonObject config = root.createNestedObject(legacy ? "KNX-IP" : "KNX_IP");
+  config["enabled"] = false;
+  config["segment_offset_L"] = 1;
+  config["segment_offset_M"] = 2;
+  config["segment_offset_N"] = 3;
+  JsonObject in = config.createNestedObject(legacy ? "in" : "GA in");
+  JsonObject out = config.createNestedObject(legacy ? "out" : "GA out");
+  char address[16];
+  unsigned index = 0;
+  for (const char* key : inputs) {
+    std::snprintf(address, sizeof(address), "3/1/%u", ++index);
+    in[key] = address;
+  }
+  index = 0;
+  for (const char* key : outputs) {
+    std::snprintf(address, sizeof(address), "4/1/%u", ++index);
+    out[key] = address;
+  }
+  check(!source.overflowed() && mod.readFromConfig(root), "load complete GA configuration");
+  // Captured from the same configuration on efe6ae72, before sharing the GA descriptors.
+  check(mod.computeGATableHash() == 665698635u, "existing UI hash unchanged");
+  JsonObject result = saved.to<JsonObject>();
+  mod.addToConfig(result);
+  check(!saved.overflowed(), "serialize complete configuration");
+  auto checkGroup = [&](JsonObject group, const auto& keys, JsonObject original) {
+    const size_t count = sizeof(keys) / sizeof(keys[0]);
+    check(group.size() == count, "GA count unchanged");
+    size_t i = 0;
+    for (JsonPair entry : group) {
+      check(i < count && !std::strcmp(entry.key().c_str(), keys[i]), "saved GA key and position");
+      check(entry.value().as<const char*>() && entry.value() == original[entry.key().c_str()], "saved GA value");
+      ++i;
+    }
+  };
+  checkGroup(result["KNX_IP"]["GA in"], inputs, in);
+  checkGroup(result["KNX_IP"]["GA out"], outputs, out);
+
+  // Verify the actual runtime destinations, including the caches populated only by setup().
+  const uint16_t inputCache[] = {
+    mod.GA_IN_PWR, mod.GA_IN_BRI, mod.GA_IN_R, mod.GA_IN_G, mod.GA_IN_B, mod.GA_IN_W, mod.GA_IN_CCT,
+    mod.GA_IN_WW, mod.GA_IN_CW, mod.GA_IN_H, mod.GA_IN_S, mod.GA_IN_V, mod.GA_IN_FX, mod.GA_IN_PRE,
+    mod.GA_IN_RGB, mod.GA_IN_HSV, mod.GA_IN_RGBW, mod.GA_IN_TIME, mod.GA_IN_DATE, mod.GA_IN_DATETIME,
+    mod.GA_IN_BRI_REL, mod.GA_IN_R_REL, mod.GA_IN_G_REL, mod.GA_IN_B_REL, mod.GA_IN_W_REL, mod.GA_IN_WW_REL,
+    mod.GA_IN_CW_REL, mod.GA_IN_H_REL, mod.GA_IN_S_REL, mod.GA_IN_V_REL, mod.GA_IN_FX_REL,
+    mod.GA_IN_RGB_REL, mod.GA_IN_HSV_REL, mod.GA_IN_RGBW_REL
+  };
+  const uint16_t outputCache[] = {
+    mod.GA_OUT_PWR, mod.GA_OUT_BRI, mod.GA_OUT_R, mod.GA_OUT_G, mod.GA_OUT_B, mod.GA_OUT_W, mod.GA_OUT_CCT,
+    mod.GA_OUT_WW, mod.GA_OUT_CW, mod.GA_OUT_H, mod.GA_OUT_S, mod.GA_OUT_V, mod.GA_OUT_FX, mod.GA_OUT_PRE,
+    mod.GA_OUT_RGB, mod.GA_OUT_HSV, mod.GA_OUT_RGBW, mod.GA_OUT_INT_TEMP, mod.GA_OUT_TEMP,
+    mod.GA_OUT_INT_TEMP_ALARM, mod.GA_OUT_TEMP_ALARM
+  };
+  index = 0;
+  for (uint16_t value : inputCache) {
+    bool deferred = index >= 17 && index < 20; // Time, date and datetime
+    check(value == (deferred ? 0 : parseGA(in[inputs[index]].as<const char*>())), "input cache mapping");
+    ++index;
+  }
+  index = 0;
+  for (uint16_t value : outputCache) {
+    check(value == (index >= 17 ? 0 : parseGA(out[outputs[index]].as<const char*>())), "output cache mapping");
+    ++index;
+  }
+  in.clear();
+  out.clear();
+  in["r"] = "";
+  out["rgbw"] = "31/7/255";
+  check(mod.readFromConfig(root) && !mod.GA_IN_R && mod.GA_IN_G == parseGA("3/1/4") &&
+        mod.GA_OUT_RGBW == parseGA("31/7/255") && mod.GA_OUT_BRI == parseGA("4/1/2"),
+        "partial update clears explicit empty GA and preserves missing keys");
+}
+
 int main() {
+  testSavedAddresses(false);
+  testSavedAddresses(true);
   KnxIpUsermod mod;
   strip.count = 2;
   mod.segmentOffsetL = 4; mod.segmentOffsetM = 0; mod.segmentOffsetN = 0;

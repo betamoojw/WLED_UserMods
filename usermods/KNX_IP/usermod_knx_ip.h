@@ -247,6 +247,20 @@ private:
   uint16_t GA_OUT_PWR = 0, GA_OUT_BRI = 0, GA_OUT_R = 0, GA_OUT_G = 0;
   uint16_t GA_OUT_B = 0, GA_OUT_FX = 0, GA_OUT_PRE = 0;
 
+  // Pointers to members keep the schema in flash, independent of the instance.
+  struct GAField {
+    const char* key;
+    char (KnxIpUsermod::*address)[16];
+    uint16_t KnxIpUsermod::*cache; // Time and temperature caches are populated only in setup().
+#ifndef KNX_UM_SUPPRESS_WARN
+    const char* label;
+#else
+    static constexpr const char* label = nullptr; // No per-field storage when warnings are suppressed.
+#endif
+  };
+  static const GAField inputGAs[];
+  static const GAField outputGAs[];
+
   // Per-segment KO caches (dynamically sized based on actual segments)
   uint16_t* GA_SEG_IN_PWR = nullptr;  // Array of power input GAs per segment
   uint16_t* GA_SEG_IN_BRI = nullptr;  // Array of brightness input GAs per segment

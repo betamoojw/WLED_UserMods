@@ -545,18 +545,13 @@ void KnxIpUsermod::registerColorHandlers() {
   if (GA_IN_RGBW_REL) {
     registerMultiHandler(GA_IN_RGBW_REL, DptMain::DPT_251xx, 4, [this](const uint8_t* p) { onKnxRGBWRel(p[0], p[1], p[2], p[3]); });
   }
-  if (GA_IN_H) {
-    register1ByteHandler(GA_IN_H, DptMain::DPT_5xx, [this](uint8_t v) { onKnxH(byteToHueDeg(v)); });
-  }
-  if (GA_IN_S) {
-    register1ByteHandler(GA_IN_S, DptMain::DPT_5xx, [this](uint8_t v) { onKnxS(byteToPct01(v)); });
-  }
-  if (GA_IN_V) {
-    register1ByteHandler(GA_IN_V, DptMain::DPT_5xx, [this](uint8_t v) { onKnxV(byteToPct01(v)); });
-  }
+  register1ByteHandler(this, GA_IN_H, DptMain::DPT_5xx, [](KnxIpUsermod& mod, uint8_t v) { mod.onKnxH(byteToHueDeg(v)); });
+  register1ByteHandler(this, GA_IN_S, DptMain::DPT_5xx, [](KnxIpUsermod& mod, uint8_t v) { mod.onKnxS(byteToPct01(v)); });
+  register1ByteHandler(this, GA_IN_V, DptMain::DPT_5xx, [](KnxIpUsermod& mod, uint8_t v) { mod.onKnxV(byteToPct01(v)); });
   if (GA_IN_BRI_REL) {
     KNX.addGroupObject(GA_IN_BRI_REL, DptMain::DPT_3xx, false, true);
     KNX.onGroup(GA_IN_BRI_REL, [this](uint16_t, DptMain, KnxService s, const uint8_t* p, uint8_t l) {
+      if (!p && l) return; // The debug dump also reads the payload.
 #ifdef KNX_UM_DEBUG
       KNX_UM_DEBUG("[KNX-UM] KNX payload: ");
       for (uint8_t i = 0; i < l; ++i) {
@@ -569,45 +564,17 @@ void KnxIpUsermod::registerColorHandlers() {
       if (s == KnxService::GroupValue_Write && l >= 1) onKnxBrightnessRel(p[0]);
     });
   }
-  if (GA_IN_R_REL) {
-    KNX.addGroupObject(GA_IN_R_REL, DptMain::DPT_3xx, false, true);
-    KNX.onGroup(GA_IN_R_REL, [this](uint16_t, DptMain, KnxService s, const uint8_t* p, uint8_t l) { if (s==KnxService::GroupValue_Write && l>=1) onKnxColorRel(0,p[0]); });
-  }
-  if (GA_IN_G_REL) {
-    KNX.addGroupObject(GA_IN_G_REL, DptMain::DPT_3xx, false, true);
-    KNX.onGroup(GA_IN_G_REL, [this](uint16_t, DptMain, KnxService s, const uint8_t* p, uint8_t l) { if (s==KnxService::GroupValue_Write && l>=1) onKnxColorRel(1,p[0]); });
-  }
-  if (GA_IN_B_REL) {
-    KNX.addGroupObject(GA_IN_B_REL, DptMain::DPT_3xx, false, true);
-    KNX.onGroup(GA_IN_B_REL, [this](uint16_t, DptMain, KnxService s, const uint8_t* p, uint8_t l) { if (s==KnxService::GroupValue_Write && l>=1) onKnxColorRel(2,p[0]); });
-  }
-  if (GA_IN_W_REL) {
-    KNX.addGroupObject(GA_IN_W_REL, DptMain::DPT_3xx, false, true);
-    KNX.onGroup(GA_IN_W_REL, [this](uint16_t, DptMain, KnxService s, const uint8_t* p, uint8_t l) { if (s==KnxService::GroupValue_Write && l>=1) onKnxWhiteRel(p[0]); });
-  }
-  if (GA_IN_WW_REL) {
-    KNX.addGroupObject(GA_IN_WW_REL, DptMain::DPT_3xx, false, true);
-    KNX.onGroup(GA_IN_WW_REL, [this](uint16_t, DptMain, KnxService s, const uint8_t* p, uint8_t l) { if (s==KnxService::GroupValue_Write && l>=1) onKnxWWRel(p[0]); });
-  }
-  if (GA_IN_CW_REL) {
-    KNX.addGroupObject(GA_IN_CW_REL, DptMain::DPT_3xx, false, true);
-    KNX.onGroup(GA_IN_CW_REL, [this](uint16_t, DptMain, KnxService s, const uint8_t* p, uint8_t l) { if (s==KnxService::GroupValue_Write && l>=1) onKnxCWRel(p[0]); });
-  }
-  if (GA_IN_H_REL) {
-    KNX.addGroupObject(GA_IN_H_REL, DptMain::DPT_3xx, false, true);
-    KNX.onGroup(GA_IN_H_REL, [this](uint16_t, DptMain, KnxService s, const uint8_t* p, uint8_t l) { if (s==KnxService::GroupValue_Write && l>=1) onKnxHueRel(p[0]); });
-  }
-  if (GA_IN_S_REL) {
-    KNX.addGroupObject(GA_IN_S_REL, DptMain::DPT_3xx, false, true);
-    KNX.onGroup(GA_IN_S_REL, [this](uint16_t, DptMain, KnxService s, const uint8_t* p, uint8_t l) { if (s==KnxService::GroupValue_Write && l>=1) onKnxSatRel(p[0]); });
-  }
-  if (GA_IN_V_REL) {
-    KNX.addGroupObject(GA_IN_V_REL, DptMain::DPT_3xx, false, true);
-    KNX.onGroup(GA_IN_V_REL, [this](uint16_t, DptMain, KnxService s, const uint8_t* p, uint8_t l) { if (s==KnxService::GroupValue_Write && l>=1) onKnxValRel(p[0]); });
-  }
-  if (GA_IN_FX_REL) {
-    KNX.addGroupObject(GA_IN_FX_REL, DptMain::DPT_3xx, false, true);
-    KNX.onGroup(GA_IN_FX_REL, [this](uint16_t, DptMain, KnxService s, const uint8_t* p, uint8_t l) { if (s==KnxService::GroupValue_Write && l>=1) onKnxEffectRel(p[0]); });
-  }
+
+  // Single-channel DPT 3.007 writes use the same address, service and length checks.
+  register1ByteHandler(this, GA_IN_R_REL, DptMain::DPT_3xx, [](KnxIpUsermod& mod, uint8_t step) { mod.onKnxColorRel(0, step); });
+  register1ByteHandler(this, GA_IN_G_REL, DptMain::DPT_3xx, [](KnxIpUsermod& mod, uint8_t step) { mod.onKnxColorRel(1, step); });
+  register1ByteHandler(this, GA_IN_B_REL, DptMain::DPT_3xx, [](KnxIpUsermod& mod, uint8_t step) { mod.onKnxColorRel(2, step); });
+  register1ByteHandler(this, GA_IN_W_REL, DptMain::DPT_3xx, [](KnxIpUsermod& mod, uint8_t step) { mod.onKnxWhiteRel(step); });
+  register1ByteHandler(this, GA_IN_WW_REL, DptMain::DPT_3xx, [](KnxIpUsermod& mod, uint8_t step) { mod.onKnxWWRel(step); });
+  register1ByteHandler(this, GA_IN_CW_REL, DptMain::DPT_3xx, [](KnxIpUsermod& mod, uint8_t step) { mod.onKnxCWRel(step); });
+  register1ByteHandler(this, GA_IN_H_REL, DptMain::DPT_3xx, [](KnxIpUsermod& mod, uint8_t step) { mod.onKnxHueRel(step); });
+  register1ByteHandler(this, GA_IN_S_REL, DptMain::DPT_3xx, [](KnxIpUsermod& mod, uint8_t step) { mod.onKnxSatRel(step); });
+  register1ByteHandler(this, GA_IN_V_REL, DptMain::DPT_3xx, [](KnxIpUsermod& mod, uint8_t step) { mod.onKnxValRel(step); });
+  register1ByteHandler(this, GA_IN_FX_REL, DptMain::DPT_3xx, [](KnxIpUsermod& mod, uint8_t step) { mod.onKnxEffectRel(step); });
 }
 // AI: end

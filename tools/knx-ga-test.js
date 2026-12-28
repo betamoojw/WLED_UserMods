@@ -21,10 +21,10 @@ test('production KNX GA ownership and registration', (context) => {
     const parsing = extract('static bool parseAddressComponent(', '/**\n * Test the GA conflict detection system');
     const registration = extract('void KnxIpUsermod::clearSegmentKOs(', '#ifdef UNIT_TEST');
     const notification = extract('void KnxIpUsermod::checkGAConflictsAndNotifyGUI(', '/**\n * Run all GA conflict tests');
-    const config = extract('bool KnxIpUsermod::readFromConfig(', 'void KnxIpUsermod::addToJsonInfo(');
-    const hash = extract('uint32_t KnxIpUsermod::computeGATableHash(', '// WLED core globals');
+    const config = extract('void KnxIpUsermod::addToConfig(', 'void KnxIpUsermod::addToJsonInfo(');
+    const hash = extract('#ifndef KNX_UM_SUPPRESS_WARN', '// WLED core globals');
     const loop = extract('void KnxIpUsermod::retryKnxStart()', 'unsigned long now = millis();') + '}\n';
-    fs.writeFileSync(path.join(directory, 'production_ga.inc'), parsing + registration + notification + hash + config + loop);
+    fs.writeFileSync(path.join(directory, 'production_ga.inc'), hash + parsing + registration + notification + config + loop);
     const executable = path.join(directory, process.platform === 'win32' ? 'ga-test.exe' : 'ga-test');
     const compiler = (process.env.CXX || 'c++').match(/(?:[^\s"]+|"[^"]*")+/g).map(part => part.replace(/^"|"$/g, ''));
     if (spawnSync(compiler[0], [...compiler.slice(1), '--version']).error?.code === 'ENOENT') {

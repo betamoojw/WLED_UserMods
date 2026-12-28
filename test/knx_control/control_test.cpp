@@ -170,6 +170,8 @@ static void testCommands() {
   reset(); send(RGB,{1,2,3}); expectColor(RGBW32(1,2,3,77),"RGB keeps white");
   reset(); send(RGBW,{1,2,3,4}); expectColor(RGBW32(1,2,3,4),"RGBW replaces white");
   reset(); send(RGBW,{1,2,3,4,0,0}); expectColor(RGBW32(1,2,3,4),"six-byte RGBW");
+  reset(); send(G_REL,{15}); expectColor(RGBW32(120,83,40,77),"relative green increase");
+  reset(); send(B_REL,{7}); expectColor(RGBW32(120,80,37,77),"relative blue decrease");
   reset(); send(RGB_REL,{8,15,7}); expectColor(RGBW32(120,83,37,77),"RGB mixed STOP/increase/decrease");
   reset(); send(RGBW_REL,{8,15,7,8}); expectColor(RGBW32(120,83,37,77),"RGBW white STOP");
   reset(); send(RGBW_REL,{8,0,8,15}); expectColor(RGBW32(120,80,40,80),"RGBW white step");
@@ -242,6 +244,9 @@ static void testRegistration() {
       reset(); send(ga,{9,9,9,9,0,0},svc); expectStop("non-write service ignored");
     }
     reset(); send(ga,{}); expectStop("empty payload ignored");
+    reset();
+    KNX._callbacks.at(ga)(ga, obj.dpt, KnxService::GroupValue_Write, nullptr, 6);
+    expectStop("missing payload ignored even at a valid length");
   }
   for (Ga ga : {RGB,HSV,RGB_REL,HSV_REL}) {
     reset(); send(ga,{255,255}); expectStop("short three-byte payload ignored");
@@ -268,6 +273,8 @@ static void examples(KnxIpUsermod& mod) {
 
 int main(int argc, char**) {
   KnxIpUsermod mod;
+  mod.registerColorHandlers();
+  check(KNX._gos.empty() && KNX._callbacks.empty(), "disabled addresses register no handlers");
   registerCommands(mod);
   if (argc > 1) { examples(mod); return 0; }
   testHsvBoundaries(mod); testPrecision(mod); testSteps(); testCommands();

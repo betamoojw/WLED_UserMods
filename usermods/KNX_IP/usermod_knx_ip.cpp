@@ -26,6 +26,75 @@ static void stopSntpClient() {
 // but can be overridden by a stronger definition in the core firmware.
 char errorDetails[256] __attribute__((weak)) = {'\0'};
 
+// Keep the saved key order and GA hash order identical. Derive diagnostic labels from the member names.
+#ifndef KNX_UM_SUPPRESS_WARN
+#define KNX_GA_FIELD(key, member, cache) {key, &KnxIpUsermod::member, cache, #member}
+#else
+#define KNX_GA_FIELD(key, member, cache) {key, &KnxIpUsermod::member, cache}
+#endif
+const KnxIpUsermod::GAField KnxIpUsermod::inputGAs[] = {
+  KNX_GA_FIELD("power", gaInPower, &KnxIpUsermod::GA_IN_PWR),
+  KNX_GA_FIELD("bri", gaInBri, &KnxIpUsermod::GA_IN_BRI),
+  KNX_GA_FIELD("r", gaInR, &KnxIpUsermod::GA_IN_R),
+  KNX_GA_FIELD("g", gaInG, &KnxIpUsermod::GA_IN_G),
+  KNX_GA_FIELD("b", gaInB, &KnxIpUsermod::GA_IN_B),
+  KNX_GA_FIELD("w", gaInW, &KnxIpUsermod::GA_IN_W),
+  KNX_GA_FIELD("cct", gaInCct, &KnxIpUsermod::GA_IN_CCT),
+  KNX_GA_FIELD("ww", gaInWW, &KnxIpUsermod::GA_IN_WW),
+  KNX_GA_FIELD("cw", gaInCW, &KnxIpUsermod::GA_IN_CW),
+  KNX_GA_FIELD("h", gaInH, &KnxIpUsermod::GA_IN_H), // DPT 5.003
+  KNX_GA_FIELD("s", gaInS, &KnxIpUsermod::GA_IN_S), // DPT 5.001
+  KNX_GA_FIELD("v", gaInV, &KnxIpUsermod::GA_IN_V), // DPT 5.001
+  KNX_GA_FIELD("fx", gaInFx, &KnxIpUsermod::GA_IN_FX),
+  KNX_GA_FIELD("preset", gaInPreset, &KnxIpUsermod::GA_IN_PRE),
+  KNX_GA_FIELD("rgb", gaInRGB, &KnxIpUsermod::GA_IN_RGB), // DPST-232-600 (3B)
+  KNX_GA_FIELD("hsv", gaInHSV, &KnxIpUsermod::GA_IN_HSV), // DPST-232-600 (3B)
+  KNX_GA_FIELD("rgbw", gaInRGBW, &KnxIpUsermod::GA_IN_RGBW), // DPST-251-600 (6B)
+  KNX_GA_FIELD("time", gaInTime, nullptr),
+  KNX_GA_FIELD("date", gaInDate, nullptr),
+  KNX_GA_FIELD("datetime", gaInDateTime, nullptr),
+  KNX_GA_FIELD("bri_rel", gaInBriRel, &KnxIpUsermod::GA_IN_BRI_REL), // DPT 3.007 step/direction
+  KNX_GA_FIELD("r_rel", gaInRRel, &KnxIpUsermod::GA_IN_R_REL), // DPT 3.007
+  KNX_GA_FIELD("g_rel", gaInGRel, &KnxIpUsermod::GA_IN_G_REL), // DPT 3.007
+  KNX_GA_FIELD("b_rel", gaInBRel, &KnxIpUsermod::GA_IN_B_REL), // DPT 3.007
+  KNX_GA_FIELD("w_rel", gaInWRel, &KnxIpUsermod::GA_IN_W_REL), // DPT 3.007
+  KNX_GA_FIELD("ww_rel", gaInWWRel, &KnxIpUsermod::GA_IN_WW_REL), // DPT 3.007
+  KNX_GA_FIELD("cw_rel", gaInCWRel, &KnxIpUsermod::GA_IN_CW_REL), // DPT 3.007
+  KNX_GA_FIELD("h_rel", gaInHRel, &KnxIpUsermod::GA_IN_H_REL), // DPT 3.007
+  KNX_GA_FIELD("s_rel", gaInSRel, &KnxIpUsermod::GA_IN_S_REL), // DPT 3.007
+  KNX_GA_FIELD("v_rel", gaInVRel, &KnxIpUsermod::GA_IN_V_REL), // DPT 3.007
+  KNX_GA_FIELD("fx_rel", gaInFxRel, &KnxIpUsermod::GA_IN_FX_REL), // DPT 3.007
+  KNX_GA_FIELD("rgb_rel", gaInRGBRel, &KnxIpUsermod::GA_IN_RGB_REL), // DPST-232-600 (3B, each byte low nibble DPT3)
+  KNX_GA_FIELD("hsv_rel", gaInHSVRel, &KnxIpUsermod::GA_IN_HSV_REL), // DPST-232-600 (3B, each byte low nibble DPT3)
+  KNX_GA_FIELD("rgbw_rel", gaInRGBWRel, &KnxIpUsermod::GA_IN_RGBW_REL), // DPST-251-600 (4+ bytes, first 4 used)
+};
+
+const KnxIpUsermod::GAField KnxIpUsermod::outputGAs[] = {
+  KNX_GA_FIELD("power", gaOutPower, &KnxIpUsermod::GA_OUT_PWR),
+  KNX_GA_FIELD("bri", gaOutBri, &KnxIpUsermod::GA_OUT_BRI),
+  KNX_GA_FIELD("r", gaOutR, &KnxIpUsermod::GA_OUT_R),
+  KNX_GA_FIELD("g", gaOutG, &KnxIpUsermod::GA_OUT_G),
+  KNX_GA_FIELD("b", gaOutB, &KnxIpUsermod::GA_OUT_B),
+  KNX_GA_FIELD("w", gaOutW, &KnxIpUsermod::GA_OUT_W),
+  KNX_GA_FIELD("cct", gaOutCct, &KnxIpUsermod::GA_OUT_CCT),
+  KNX_GA_FIELD("ww", gaOutWW, &KnxIpUsermod::GA_OUT_WW),
+  KNX_GA_FIELD("cw", gaOutCW, &KnxIpUsermod::GA_OUT_CW),
+  KNX_GA_FIELD("h", gaOutH, &KnxIpUsermod::GA_OUT_H), // DPT 5.003
+  KNX_GA_FIELD("s", gaOutS, &KnxIpUsermod::GA_OUT_S), // DPT 5.001
+  KNX_GA_FIELD("v", gaOutV, &KnxIpUsermod::GA_OUT_V), // DPT 5.001
+  KNX_GA_FIELD("fx", gaOutFx, &KnxIpUsermod::GA_OUT_FX),
+  KNX_GA_FIELD("preset", gaOutPreset, &KnxIpUsermod::GA_OUT_PRE),
+  KNX_GA_FIELD("rgb", gaOutRGB, &KnxIpUsermod::GA_OUT_RGB), // DPST-232-600 (3B)
+  KNX_GA_FIELD("hsv", gaOutHSV, &KnxIpUsermod::GA_OUT_HSV), // DPST-232-600 (3B)
+  KNX_GA_FIELD("rgbw", gaOutRGBW, &KnxIpUsermod::GA_OUT_RGBW), // DPST-251-600 (6B)
+  KNX_GA_FIELD("Internal_Temperature", gaOutIntTemp, nullptr),
+  KNX_GA_FIELD("Temperature_Sensor", gaOutTemp, nullptr),
+  KNX_GA_FIELD("Internal_Temperature_Alarm", gaOutIntTempAlarm, nullptr),
+  KNX_GA_FIELD("Temperature_Sensor_Alarm", gaOutTempAlarm, nullptr),
+};
+
+#undef KNX_GA_FIELD
+
 // Helper: simple hash for config strings and segment offsets
 uint32_t KnxIpUsermod::computeGATableHash() const {
   // FNV-1a hash
@@ -37,12 +106,8 @@ uint32_t KnxIpUsermod::computeGATableHash() const {
     }
   };
   // Hash all GA strings
-  const char* gaStrings[] = {
-    gaInPower, gaInBri, gaInR, gaInG, gaInB, gaInW, gaInCct, gaInWW, gaInCW, gaInH, gaInS, gaInV, gaInFx, gaInPreset, gaInRGB, gaInHSV, gaInRGBW, gaInTime, gaInDate, gaInDateTime,
-    gaInBriRel, gaInRRel, gaInGRel, gaInBRel, gaInWRel, gaInWWRel, gaInCWRel, gaInHRel, gaInSRel, gaInVRel, gaInFxRel, gaInRGBRel, gaInHSVRel, gaInRGBWRel,
-    gaOutPower, gaOutBri, gaOutR, gaOutG, gaOutB, gaOutW, gaOutCct, gaOutWW, gaOutCW, gaOutH, gaOutS, gaOutV, gaOutFx, gaOutPreset, gaOutRGB, gaOutHSV, gaOutRGBW,
-    gaOutIntTemp, gaOutTemp, gaOutIntTempAlarm, gaOutTempAlarm};
-  for (const char* s : gaStrings) hashstr(s);
+  for (const auto& field : inputGAs) hashstr(this->*field.address);
+  for (const auto& field : outputGAs) hashstr(this->*field.address);
   // Hash segment offsets
   hash ^= segmentOffsetL;
   hash *= 16777619u;
@@ -1301,61 +1366,8 @@ void KnxIpUsermod::setup() {
       s[0] = 0;
     }
   };
-  validateOrClear(gaInPower, "gaInPower");
-  validateOrClear(gaInBri, "gaInBri");
-  validateOrClear(gaInR, "gaInR");
-  validateOrClear(gaInG, "gaInG");
-  validateOrClear(gaInB, "gaInB");
-  validateOrClear(gaInW, "gaInW");
-  validateOrClear(gaInCct, "gaInCct");
-  validateOrClear(gaInWW, "gaInWW");
-  validateOrClear(gaInCW, "gaInCW");
-  validateOrClear(gaInH, "gaInH");
-  validateOrClear(gaInS, "gaInS");
-  validateOrClear(gaInV, "gaInV");
-  validateOrClear(gaInFx, "gaInFx");
-  validateOrClear(gaInPreset, "gaInPreset");
-  validateOrClear(gaInRGB, "gaInRGB");
-  validateOrClear(gaInHSV, "gaInHSV");
-  validateOrClear(gaInRGBW, "gaInRGBW");
-  validateOrClear(gaInTime, "gaInTime");
-  validateOrClear(gaInDate, "gaInDate");
-  validateOrClear(gaInDateTime, "gaInDateTime");
-  validateOrClear(gaInBriRel, "gaInBriRel");
-  validateOrClear(gaInRRel, "gaInRRel");
-  validateOrClear(gaInGRel, "gaInGRel");
-  validateOrClear(gaInBRel, "gaInBRel");
-  validateOrClear(gaInWRel, "gaInWRel");
-  validateOrClear(gaInWWRel, "gaInWWRel");
-  validateOrClear(gaInCWRel, "gaInCWRel");
-  validateOrClear(gaInHRel, "gaInHRel");
-  validateOrClear(gaInSRel, "gaInSRel");
-  validateOrClear(gaInVRel, "gaInVRel");
-  validateOrClear(gaInFxRel, "gaInFxRel");
-  validateOrClear(gaInRGBRel, "gaInRGBRel");
-  validateOrClear(gaInHSVRel, "gaInHSVRel");
-  validateOrClear(gaInRGBWRel, "gaInRGBWRel");
-  validateOrClear(gaOutPower, "gaOutPower");
-  validateOrClear(gaOutBri, "gaOutBri");
-  validateOrClear(gaOutR, "gaOutR");
-  validateOrClear(gaOutG, "gaOutG");
-  validateOrClear(gaOutB, "gaOutB");
-  validateOrClear(gaOutW, "gaOutW");
-  validateOrClear(gaOutCct, "gaOutCct");
-  validateOrClear(gaOutWW, "gaOutWW");
-  validateOrClear(gaOutCW, "gaOutCW");
-  validateOrClear(gaOutH, "gaOutH");
-  validateOrClear(gaOutS, "gaOutS");
-  validateOrClear(gaOutV, "gaOutV");
-  validateOrClear(gaOutFx, "gaOutFx");
-  validateOrClear(gaOutPreset, "gaOutPreset");
-  validateOrClear(gaOutRGB, "gaOutRGB");
-  validateOrClear(gaOutHSV, "gaOutHSV");
-  validateOrClear(gaOutRGBW, "gaOutRGBW");
-  validateOrClear(gaOutIntTemp, "gaOutIntTemp");
-  validateOrClear(gaOutTemp, "gaOutTemp");
-  validateOrClear(gaOutIntTempAlarm, "gaOutIntTempAlarm");
-  validateOrClear(gaOutTempAlarm, "gaOutTempAlarm");
+  for (const auto& field : inputGAs) validateOrClear(this->*field.address, field.label);
+  for (const auto& field : outputGAs) validateOrClear(this->*field.address, field.label);
 
   // AI: below section was generated by an AI
   clearSegmentKOs();
@@ -1468,9 +1480,7 @@ void KnxIpUsermod::setup() {
 
   // Absolute W/CCT inputs are re-parsed here, preserving their existing registration behavior.
   GA_IN_W = parseGA(gaInW);
-  if (GA_IN_W) {
-    register1ByteHandler(GA_IN_W, DptMain::DPT_5xx, [this](uint8_t v) { onKnxWhite(v); });
-  }
+  register1ByteHandler(this, GA_IN_W, DptMain::DPT_5xx, [](KnxIpUsermod& mod, uint8_t v) { mod.onKnxWhite(v); });
 
   GA_IN_CCT = parseGA(gaInCct);
   if (GA_IN_CCT) {
@@ -1482,14 +1492,10 @@ void KnxIpUsermod::setup() {
 
   // Optional direct WW/CW level inputs
   GA_IN_WW = parseGA(gaInWW);
-  if (GA_IN_WW) {
-    register1ByteHandler(GA_IN_WW, DptMain::DPT_5xx, [this](uint8_t v) { onKnxWW(v); });
-  }
+  register1ByteHandler(this, GA_IN_WW, DptMain::DPT_5xx, [](KnxIpUsermod& mod, uint8_t v) { mod.onKnxWW(v); });
 
   GA_IN_CW = parseGA(gaInCW);
-  if (GA_IN_CW) {
-    register1ByteHandler(GA_IN_CW, DptMain::DPT_5xx, [this](uint8_t v) { onKnxCW(v); });
-  }
+  register1ByteHandler(this, GA_IN_CW, DptMain::DPT_5xx, [](KnxIpUsermod& mod, uint8_t v) { mod.onKnxCW(v); });
 
   registerColorHandlers();
 
@@ -1570,31 +1576,23 @@ void KnxIpUsermod::setup() {
     registerScalingHandler(GA_IN_BRI, [this](uint8_t pct) { onKnxBrightness(pct); });
   }
   // RGB inputs (masked to 0 if unsupported)
-  if (GA_IN_R) {
-    register1ByteHandler(GA_IN_R, DptMain::DPT_5xx, [this](uint8_t r) {
-      uint8_t cr, cg, cb, cw;
-      getCurrentRGBW(cr, cg, cb, cw);
-      onKnxRGB(r, cg, cb);
-    });
-  }
-  if (GA_IN_G) {
-    register1ByteHandler(GA_IN_G, DptMain::DPT_5xx, [this](uint8_t g) {
-      uint8_t cr, cg, cb, cw;
-      getCurrentRGBW(cr, cg, cb, cw);
-      onKnxRGB(cr, g, cb);
-    });
-  }
-  if (GA_IN_B) {
-    register1ByteHandler(GA_IN_B, DptMain::DPT_5xx, [this](uint8_t b) {
-      uint8_t cr, cg, cb, cw;
-      getCurrentRGBW(cr, cg, cb, cw);
-      onKnxRGB(cr, cg, b);
-    });
-  }
+  register1ByteHandler(this, GA_IN_R, DptMain::DPT_5xx, [](KnxIpUsermod& mod, uint8_t r) {
+    uint8_t cr, cg, cb, cw;
+    getCurrentRGBW(cr, cg, cb, cw);
+    mod.onKnxRGB(r, cg, cb);
+  });
+  register1ByteHandler(this, GA_IN_G, DptMain::DPT_5xx, [](KnxIpUsermod& mod, uint8_t g) {
+    uint8_t cr, cg, cb, cw;
+    getCurrentRGBW(cr, cg, cb, cw);
+    mod.onKnxRGB(cr, g, cb);
+  });
+  register1ByteHandler(this, GA_IN_B, DptMain::DPT_5xx, [](KnxIpUsermod& mod, uint8_t b) {
+    uint8_t cr, cg, cb, cw;
+    getCurrentRGBW(cr, cg, cb, cw);
+    mod.onKnxRGB(cr, cg, b);
+  });
 
-  if (GA_IN_FX) {
-    register1ByteHandler(GA_IN_FX, DptMain::DPT_5xx, [this](uint8_t v) { onKnxEffect(v); });
-  }
+  register1ByteHandler(this, GA_IN_FX, DptMain::DPT_5xx, [](KnxIpUsermod& mod, uint8_t v) { mod.onKnxEffect(v); });
 
   if (GA_IN_PRE) {
     KNX.addGroupObject(GA_IN_PRE, DptMain::DPT_5xx, false, true);
@@ -1854,63 +1852,10 @@ void KnxIpUsermod::addToConfig(JsonObject& root) {
   top["segment_offset_N"] = segmentOffsetN;
 
   JsonObject gIn = top.createNestedObject("GA in");
-  gIn["power"] = gaInPower;
-  gIn["bri"] = gaInBri;
-  gIn["r"] = gaInR;
-  gIn["g"] = gaInG;
-  gIn["b"] = gaInB;
-  gIn["w"] = gaInW;
-  gIn["cct"] = gaInCct;
-  gIn["ww"] = gaInWW;
-  gIn["cw"] = gaInCW;
-  gIn["h"] = gaInH; // DPT 5.003
-  gIn["s"] = gaInS; // DPT 5.001
-  gIn["v"] = gaInV; // DPT 5.001
-  gIn["fx"] = gaInFx;
-  gIn["preset"] = gaInPreset;
-  gIn["rgb"] = gaInRGB;   // DPST-232-600 (3B)
-  gIn["hsv"] = gaInHSV;   // DPST-232-600 (3B)
-  gIn["rgbw"] = gaInRGBW; // DPST-251-600 (6B)
-  gIn["time"] = gaInTime;
-  gIn["date"] = gaInDate;
-  gIn["datetime"] = gaInDateTime;
-  gIn["bri_rel"] = gaInBriRel;   // DPT 3.007 step/direction
-  gIn["r_rel"] = gaInRRel;       // DPT 3.007
-  gIn["g_rel"] = gaInGRel;       // DPT 3.007
-  gIn["b_rel"] = gaInBRel;       // DPT 3.007
-  gIn["w_rel"] = gaInWRel;       // DPT 3.007
-  gIn["ww_rel"] = gaInWWRel;     // DPT 3.007
-  gIn["cw_rel"] = gaInCWRel;     // DPT 3.007
-  gIn["h_rel"] = gaInHRel;       // DPT 3.007
-  gIn["s_rel"] = gaInSRel;       // DPT 3.007
-  gIn["v_rel"] = gaInVRel;       // DPT 3.007
-  gIn["fx_rel"] = gaInFxRel;     // DPT 3.007
-  gIn["rgb_rel"] = gaInRGBRel;   // DPST-232-600 (3B, each byte low nibble DPT3)
-  gIn["hsv_rel"] = gaInHSVRel;   // DPST-232-600 (3B, each byte low nibble DPT3)
-  gIn["rgbw_rel"] = gaInRGBWRel; // DPST-251-600 (4+ bytes, first 4 used)
+  for (const auto& field : inputGAs) gIn[field.key] = this->*field.address;
 
   JsonObject gOut = top.createNestedObject("GA out");
-  gOut["power"] = gaOutPower;
-  gOut["bri"] = gaOutBri;
-  gOut["r"] = gaOutR;
-  gOut["g"] = gaOutG;
-  gOut["b"] = gaOutB;
-  gOut["w"] = gaOutW;
-  gOut["cct"] = gaOutCct;
-  gOut["ww"] = gaOutWW;
-  gOut["cw"] = gaOutCW;
-  gOut["h"] = gaOutH; // DPT 5.003
-  gOut["s"] = gaOutS; // DPT 5.001
-  gOut["v"] = gaOutV; // DPT 5.001
-  gOut["fx"] = gaOutFx;
-  gOut["preset"] = gaOutPreset;
-  gOut["rgb"] = gaOutRGB;   // DPST-232-600 (3B)
-  gOut["hsv"] = gaOutHSV;   // DPST-232-600 (3B)
-  gOut["rgbw"] = gaOutRGBW; // DPST-251-600 (6B)
-  gOut["Internal_Temperature"] = gaOutIntTemp;
-  gOut["Temperature_Sensor"] = gaOutTemp;
-  gOut["Internal_Temperature_Alarm"] = gaOutIntTempAlarm;
-  gOut["Temperature_Sensor_Alarm"] = gaOutTempAlarm;
+  for (const auto& field : outputGAs) gOut[field.key] = this->*field.address;
 }
 
 bool KnxIpUsermod::readFromConfig(JsonObject& root) {
@@ -1921,10 +1866,6 @@ bool KnxIpUsermod::readFromConfig(JsonObject& root) {
   }
 
   // AI: below section was generated by an AI
-  std::vector<uint16_t> previousGAs;
-  const auto centralGAs = getCentralGAStrings();
-  previousGAs.reserve(centralGAs.size());
-  for (const char* address : centralGAs) previousGAs.push_back(parseGA(address));
   const auto previousOffsetL = segmentOffsetL;
   const auto previousOffsetM = segmentOffsetM;
   const auto previousOffsetN = segmentOffsetN;
@@ -1954,43 +1895,6 @@ bool KnxIpUsermod::readFromConfig(JsonObject& root) {
   JsonObject gOut = top["GA out"];
   if (gOut.isNull()) gOut = top["out"];
 
-  if (!gIn.isNull()) {
-    strlcpy(gaInPower, gIn["power"] | gaInPower, sizeof(gaInPower));
-    strlcpy(gaInBri, gIn["bri"] | gaInBri, sizeof(gaInBri));
-    strlcpy(gaInR, gIn["r"] | gaInR, sizeof(gaInR));
-    strlcpy(gaInG, gIn["g"] | gaInG, sizeof(gaInG));
-    strlcpy(gaInB, gIn["b"] | gaInB, sizeof(gaInB));
-    strlcpy(gaInW, gIn["w"] | gaInW, sizeof(gaInW));
-    strlcpy(gaInCct, gIn["cct"] | gaInCct, sizeof(gaInCct));
-    strlcpy(gaInWW, gIn["ww"] | gaInWW, sizeof(gaInWW));
-    strlcpy(gaInCW, gIn["cw"] | gaInCW, sizeof(gaInCW));
-    strlcpy(gaInH, gIn["h"] | gaInH, sizeof(gaInH));
-    strlcpy(gaInS, gIn["s"] | gaInS, sizeof(gaInS));
-    strlcpy(gaInV, gIn["v"] | gaInV, sizeof(gaInV));
-    strlcpy(gaInFx, gIn["fx"] | gaInFx, sizeof(gaInFx));
-    strlcpy(gaInPreset, gIn["preset"] | gaInPreset, sizeof(gaInPreset));
-    strlcpy(gaInRGB, gIn["rgb"] | gaInRGB, sizeof(gaInRGB));
-    strlcpy(gaInHSV, gIn["hsv"] | gaInHSV, sizeof(gaInHSV));
-    strlcpy(gaInRGBW, gIn["rgbw"] | gaInRGBW, sizeof(gaInRGBW));
-    strlcpy(gaInTime, gIn["time"] | gaInTime, sizeof(gaInTime));
-    strlcpy(gaInDate, gIn["date"] | gaInDate, sizeof(gaInDate));
-    strlcpy(gaInDateTime, gIn["datetime"] | gaInDateTime, sizeof(gaInDateTime));
-    strlcpy(gaInBriRel, gIn["bri_rel"] | gaInBriRel, sizeof(gaInBriRel));     // DPT 3.007
-    strlcpy(gaInRRel, gIn["r_rel"] | gaInRRel, sizeof(gaInRRel));             // DPT 3.007
-    strlcpy(gaInGRel, gIn["g_rel"] | gaInGRel, sizeof(gaInGRel));             // DPT 3.007
-    strlcpy(gaInBRel, gIn["b_rel"] | gaInBRel, sizeof(gaInBRel));             // DPT 3.007
-    strlcpy(gaInWRel, gIn["w_rel"] | gaInWRel, sizeof(gaInWRel));             // DPT 3.007
-    strlcpy(gaInWWRel, gIn["ww_rel"] | gaInWWRel, sizeof(gaInWWRel));         // DPT 3.007
-    strlcpy(gaInCWRel, gIn["cw_rel"] | gaInCWRel, sizeof(gaInCWRel));         // DPT 3.007
-    strlcpy(gaInHRel, gIn["h_rel"] | gaInHRel, sizeof(gaInHRel));             // DPT 3.007
-    strlcpy(gaInSRel, gIn["s_rel"] | gaInSRel, sizeof(gaInSRel));             // DPT 3.007
-    strlcpy(gaInVRel, gIn["v_rel"] | gaInVRel, sizeof(gaInVRel));             // DPT 3.007
-    strlcpy(gaInFxRel, gIn["fx_rel"] | gaInFxRel, sizeof(gaInFxRel));         // DPT 3.007
-    strlcpy(gaInRGBRel, gIn["rgb_rel"] | gaInRGBRel, sizeof(gaInRGBRel));     // composite rel
-    strlcpy(gaInHSVRel, gIn["hsv_rel"] | gaInHSVRel, sizeof(gaInHSVRel));     // composite rel
-    strlcpy(gaInRGBWRel, gIn["rgbw_rel"] | gaInRGBWRel, sizeof(gaInRGBWRel)); // composite rel
-  }
-
   // --- Pre-validate GA / PA strings (clear invalid to prevent repeated parse warnings) ---
   // Validate individual address (personal address / PA)
   if (*individualAddr && !KnxIpUsermod::validateIndividualAddressString(individualAddr)) {
@@ -2005,239 +1909,37 @@ bool KnxIpUsermod::readFromConfig(JsonObject& root) {
     }
   };
 
-  // Inbound GAs
-  validateOrClear(gaInPower, "gaInPower");
-  validateOrClear(gaInBri, "gaInBri");
-  validateOrClear(gaInR, "gaInR");
-  validateOrClear(gaInG, "gaInG");
-  validateOrClear(gaInB, "gaInB");
-  validateOrClear(gaInW, "gaInW");
-  validateOrClear(gaInCct, "gaInCct");
-  validateOrClear(gaInWW, "gaInWW");
-  validateOrClear(gaInCW, "gaInCW");
-  validateOrClear(gaInH, "gaInH");
-  validateOrClear(gaInS, "gaInS");
-  validateOrClear(gaInV, "gaInV");
-  validateOrClear(gaInFx, "gaInFx");
-  validateOrClear(gaInPreset, "gaInPreset");
-  validateOrClear(gaInRGB, "gaInRGB");
-  validateOrClear(gaInHSV, "gaInHSV");
-  validateOrClear(gaInRGBW, "gaInRGBW");
-  validateOrClear(gaInTime, "gaInTime");
-  validateOrClear(gaInDate, "gaInDate");
-  validateOrClear(gaInDateTime, "gaInDateTime");
-  validateOrClear(gaInBriRel, "gaInBriRel");
-  validateOrClear(gaInRRel, "gaInRRel");
-  validateOrClear(gaInGRel, "gaInGRel");
-  validateOrClear(gaInBRel, "gaInBRel");
-  validateOrClear(gaInWRel, "gaInWRel");
-  validateOrClear(gaInWWRel, "gaInWWRel");
-  validateOrClear(gaInCWRel, "gaInCWRel");
-  validateOrClear(gaInHRel, "gaInHRel");
-  validateOrClear(gaInSRel, "gaInSRel");
-  validateOrClear(gaInVRel, "gaInVRel");
-  validateOrClear(gaInFxRel, "gaInFxRel");
-  validateOrClear(gaInRGBRel, "gaInRGBRel");
-  validateOrClear(gaInHSVRel, "gaInHSVRel");
-  validateOrClear(gaInRGBWRel, "gaInRGBWRel");
+  // Compare parsed values, not the UI hash: adjacent strings can share a hash boundary.
+  // Compare the live cache too, since a capability gate may have cleared it in setup().
+  bool anyGAChanged = false;
+  auto readAddress = [&](const GAField& field, JsonObject group, bool inbound) {
+    auto& address = this->*field.address;
+    const uint16_t previous = parseGA(address);
+    // Preserve the existing validation order for saved inputs and live output addresses.
+    if (!group.isNull()) {
+      if (!inbound) validateOrClear(address, field.label);
+      const char* value = group[field.key] | address;
+      if (value != address) strlcpy(address, value, sizeof(address));
+    }
+    if (inbound) validateOrClear(address, field.label);
 
-  // Outbound GAs
-  if (!gOut.isNull()) {
-    validateOrClear(gaOutPower, "gaOutPower");
-    validateOrClear(gaOutBri, "gaOutBri");
-    validateOrClear(gaOutR, "gaOutR");
-    validateOrClear(gaOutG, "gaOutG");
-    validateOrClear(gaOutB, "gaOutB");
-    validateOrClear(gaOutW, "gaOutW");
-    validateOrClear(gaOutCct, "gaOutCct");
-    validateOrClear(gaOutWW, "gaOutWW");
-    validateOrClear(gaOutCW, "gaOutCW");
-    validateOrClear(gaOutH, "gaOutH");
-    validateOrClear(gaOutS, "gaOutS");
-    validateOrClear(gaOutV, "gaOutV");
-    validateOrClear(gaOutFx, "gaOutFx");
-    validateOrClear(gaOutPreset, "gaOutPreset");
-    validateOrClear(gaOutRGB, "gaOutRGB");
-    validateOrClear(gaOutHSV, "gaOutHSV");
-    validateOrClear(gaOutRGBW, "gaOutRGBW");
-    validateOrClear(gaOutIntTemp, "gaOutIntTemp");
-    validateOrClear(gaOutTemp, "gaOutTemp");
-    validateOrClear(gaOutIntTempAlarm, "gaOutIntTempAlarm");
-    validateOrClear(gaOutTempAlarm, "gaOutTempAlarm");
-  }
-
-  if (!gOut.isNull()) {
-    strlcpy(gaOutPower, gOut["power"] | gaOutPower, sizeof(gaOutPower));
-    strlcpy(gaOutBri, gOut["bri"] | gaOutBri, sizeof(gaOutBri));
-    strlcpy(gaOutR, gOut["r"] | gaOutR, sizeof(gaOutR));
-    strlcpy(gaOutG, gOut["g"] | gaOutG, sizeof(gaOutG));
-    strlcpy(gaOutB, gOut["b"] | gaOutB, sizeof(gaOutB));
-    strlcpy(gaOutW, gOut["w"] | gaOutW, sizeof(gaOutW));
-    strlcpy(gaOutCct, gOut["cct"] | gaOutCct, sizeof(gaOutCct));
-    strlcpy(gaOutWW, gOut["ww"] | gaOutWW, sizeof(gaOutWW));
-    strlcpy(gaOutCW, gOut["cw"] | gaOutCW, sizeof(gaOutCW));
-    strlcpy(gaOutH, gOut["h"] | gaOutH, sizeof(gaOutH));
-    strlcpy(gaOutS, gOut["s"] | gaOutS, sizeof(gaOutS));
-    strlcpy(gaOutV, gOut["v"] | gaOutV, sizeof(gaOutV));
-    strlcpy(gaOutFx, gOut["fx"] | gaOutFx, sizeof(gaOutFx));
-    strlcpy(gaOutPreset, gOut["preset"] | gaOutPreset, sizeof(gaOutPreset));
-    strlcpy(gaOutRGB, gOut["rgb"] | gaOutRGB, sizeof(gaOutRGB));
-    strlcpy(gaOutHSV, gOut["hsv"] | gaOutHSV, sizeof(gaOutHSV));
-    strlcpy(gaOutRGBW, gOut["rgbw"] | gaOutRGBW, sizeof(gaOutRGBW));
-    strlcpy(gaOutIntTemp, gOut["Internal_Temperature"] | gaOutIntTemp, sizeof(gaOutIntTemp));
-    strlcpy(gaOutTemp, gOut["Temperature_Sensor"] | gaOutTemp, sizeof(gaOutTemp));
-    strlcpy(gaOutIntTempAlarm, gOut["Internal_Temperature_Alarm"] | gaOutIntTempAlarm, sizeof(gaOutIntTempAlarm));
-    strlcpy(gaOutTempAlarm, gOut["Temperature_Sensor_Alarm"] | gaOutTempAlarm, sizeof(gaOutTempAlarm));
-  }
+    const uint16_t parsed = parseGA(address);
+    if (previous != parsed) anyGAChanged = true;
+    if (field.cache) {
+      auto& cached = this->*field.cache;
+      if (cached != parsed) anyGAChanged = true;
+      cached = parsed;
+    }
+  };
+  for (const auto& field : inputGAs) readAddress(field, gIn, true);
+  for (const auto& field : outputGAs) readAddress(field, gOut, false);
 
   txRateLimitMs = top["tx_rate_limit_ms"] | txRateLimitMs;
   intTempAlarmMaxC = top["Internal Temperature Alarm"] | intTempAlarmMaxC;
   dallasTempAlarmMaxC = top["Temperature Sensor Alarm"] | dallasTempAlarmMaxC;
   tempAlarmHystC = top["Temperature Alarm Hysteresis"] | tempAlarmHystC;
 
-  // --- decide if a rebuild is needed (compare new parsed GAs vs current cache) ---
-  // keep snapshots of previous caches before we overwrite them
-  const uint16_t PREV_IN_PWR = GA_IN_PWR, PREV_IN_BRI = GA_IN_BRI, PREV_IN_R = GA_IN_R,
-                 PREV_IN_G = GA_IN_G, PREV_IN_B = GA_IN_B, PREV_IN_W = GA_IN_W,
-                 PREV_IN_CCT = GA_IN_CCT, PREV_IN_WW = GA_IN_WW, PREV_IN_CW = GA_IN_CW,
-                 PREV_IN_FX = GA_IN_FX, PREV_IN_PRE = GA_IN_PRE, PREV_IN_RGB = GA_IN_RGB,
-                 PREV_IN_HSV = GA_IN_HSV, PREV_IN_RGBW = GA_IN_RGBW, PREV_IN_H = GA_IN_H,
-                 PREV_IN_S = GA_IN_S, PREV_IN_V = GA_IN_V, PREV_IN_BRI_REL = GA_IN_BRI_REL,
-                 PREV_IN_R_REL = GA_IN_R_REL, PREV_IN_G_REL = GA_IN_G_REL, PREV_IN_B_REL = GA_IN_B_REL,
-                 PREV_IN_W_REL = GA_IN_W_REL, PREV_IN_WW_REL = GA_IN_WW_REL, PREV_IN_CW_REL = GA_IN_CW_REL,
-                 PREV_IN_H_REL = GA_IN_H_REL, PREV_IN_S_REL = GA_IN_S_REL, PREV_IN_V_REL = GA_IN_V_REL,
-                 PREV_IN_FX_REL = GA_IN_FX_REL, PREV_IN_RGB_REL = GA_IN_RGB_REL, PREV_IN_HSV_REL = GA_IN_HSV_REL,
-                 PREV_IN_RGBW_REL = GA_IN_RGBW_REL;
-
-  const uint16_t PREV_OUT_PWR = GA_OUT_PWR, PREV_OUT_BRI = GA_OUT_BRI, PREV_OUT_R = GA_OUT_R,
-                 PREV_OUT_G = GA_OUT_G, PREV_OUT_B = GA_OUT_B, PREV_OUT_W = GA_OUT_W,
-                 PREV_OUT_CCT = GA_OUT_CCT, PREV_OUT_WW = GA_OUT_WW, PREV_OUT_CW = GA_OUT_CW,
-                 PREV_OUT_FX = GA_OUT_FX, PREV_OUT_PRE = GA_OUT_PRE, PREV_OUT_RGB = GA_OUT_RGB,
-                 PREV_OUT_HSV = GA_OUT_HSV, PREV_OUT_RGBW = GA_OUT_RGBW, PREV_OUT_H = GA_OUT_H,
-                 PREV_OUT_S = GA_OUT_S, PREV_OUT_V = GA_OUT_V;
-
-  // parse the just-loaded GA strings into NEW values (locals)
-  const uint16_t NEW_IN_PWR = parseGA(gaInPower);
-  const uint16_t NEW_IN_BRI = parseGA(gaInBri);
-  const uint16_t NEW_IN_R = parseGA(gaInR);
-  const uint16_t NEW_IN_G = parseGA(gaInG);
-  const uint16_t NEW_IN_B = parseGA(gaInB);
-  const uint16_t NEW_IN_W = parseGA(gaInW);
-  const uint16_t NEW_IN_CCT = parseGA(gaInCct);
-  const uint16_t NEW_IN_WW = parseGA(gaInWW);
-  const uint16_t NEW_IN_CW = parseGA(gaInCW);
-  const uint16_t NEW_IN_H = parseGA(gaInH);
-  const uint16_t NEW_IN_S = parseGA(gaInS);
-  const uint16_t NEW_IN_V = parseGA(gaInV);
-  const uint16_t NEW_IN_FX = parseGA(gaInFx);
-  const uint16_t NEW_IN_PRE = parseGA(gaInPreset);
-  const uint16_t NEW_IN_RGB = parseGA(gaInRGB);
-  const uint16_t NEW_IN_HSV = parseGA(gaInHSV);
-  const uint16_t NEW_IN_RGBW = parseGA(gaInRGBW);
-  const uint16_t NEW_IN_RGB_REL = parseGA(gaInRGBRel);
-  const uint16_t NEW_IN_HSV_REL = parseGA(gaInHSVRel);
-  const uint16_t NEW_IN_RGBW_REL = parseGA(gaInRGBWRel);
-  const uint16_t NEW_IN_BRI_REL = parseGA(gaInBriRel);
-  const uint16_t NEW_IN_R_REL = parseGA(gaInRRel);
-  const uint16_t NEW_IN_G_REL = parseGA(gaInGRel);
-  const uint16_t NEW_IN_B_REL = parseGA(gaInBRel);
-  const uint16_t NEW_IN_W_REL = parseGA(gaInWRel);
-  const uint16_t NEW_IN_WW_REL = parseGA(gaInWWRel);
-  const uint16_t NEW_IN_CW_REL = parseGA(gaInCWRel);
-  const uint16_t NEW_IN_H_REL = parseGA(gaInHRel);
-  const uint16_t NEW_IN_S_REL = parseGA(gaInSRel);
-  const uint16_t NEW_IN_V_REL = parseGA(gaInVRel);
-  const uint16_t NEW_IN_FX_REL = parseGA(gaInFxRel);
-
-  const uint16_t NEW_OUT_PWR = parseGA(gaOutPower);
-  const uint16_t NEW_OUT_BRI = parseGA(gaOutBri);
-  const uint16_t NEW_OUT_R = parseGA(gaOutR);
-  const uint16_t NEW_OUT_G = parseGA(gaOutG);
-  const uint16_t NEW_OUT_B = parseGA(gaOutB);
-  const uint16_t NEW_OUT_W = parseGA(gaOutW);
-  const uint16_t NEW_OUT_CCT = parseGA(gaOutCct);
-  const uint16_t NEW_OUT_WW = parseGA(gaOutWW);
-  const uint16_t NEW_OUT_CW = parseGA(gaOutCW);
-  const uint16_t NEW_OUT_H = parseGA(gaOutH);
-  const uint16_t NEW_OUT_S = parseGA(gaOutS);
-  const uint16_t NEW_OUT_V = parseGA(gaOutV);
-  const uint16_t NEW_OUT_FX = parseGA(gaOutFx);
-  const uint16_t NEW_OUT_PRE = parseGA(gaOutPreset);
-  const uint16_t NEW_OUT_RGB = parseGA(gaOutRGB);
-  const uint16_t NEW_OUT_HSV = parseGA(gaOutHSV);
-  const uint16_t NEW_OUT_RGBW = parseGA(gaOutRGBW);
-
-  // compute rebuild need (any GA mapping changed OR KNX just got enabled)
-  bool anyGAChanged =
-    (NEW_IN_PWR != PREV_IN_PWR) || (NEW_IN_BRI != PREV_IN_BRI) || (NEW_IN_R != PREV_IN_R) ||
-    (NEW_IN_G != PREV_IN_G) || (NEW_IN_B != PREV_IN_B) || (NEW_IN_W != PREV_IN_W) ||
-    (NEW_IN_CCT != PREV_IN_CCT) || (NEW_IN_WW != PREV_IN_WW) || (NEW_IN_CW != PREV_IN_CW) ||
-    (NEW_IN_FX != PREV_IN_FX) || (NEW_IN_PRE != PREV_IN_PRE) ||
-    (NEW_OUT_PWR != PREV_OUT_PWR) || (NEW_OUT_BRI != PREV_OUT_BRI) || (NEW_OUT_R != PREV_OUT_R) ||
-    (NEW_OUT_G != PREV_OUT_G) || (NEW_OUT_B != PREV_OUT_B) || (NEW_OUT_W != PREV_OUT_W) ||
-    (NEW_OUT_CCT != PREV_OUT_CCT) || (NEW_OUT_WW != PREV_OUT_WW) || (NEW_OUT_CW != PREV_OUT_CW) ||
-    (NEW_OUT_FX != PREV_OUT_FX) || (NEW_OUT_PRE != PREV_OUT_PRE) ||
-    (NEW_IN_RGB != PREV_IN_RGB) || (NEW_IN_HSV != PREV_IN_HSV) || (NEW_IN_RGBW != PREV_IN_RGBW) ||
-    (NEW_OUT_RGB != PREV_OUT_RGB) || (NEW_OUT_HSV != PREV_OUT_HSV) || (NEW_OUT_RGBW != PREV_OUT_RGBW) ||
-    (NEW_IN_H != PREV_IN_H) || (NEW_IN_S != PREV_IN_S) || (NEW_IN_V != PREV_IN_V) ||
-    (NEW_OUT_H != PREV_OUT_H) || (NEW_OUT_S != PREV_OUT_S) || (NEW_OUT_V != PREV_OUT_V) ||
-    (NEW_IN_BRI_REL != PREV_IN_BRI_REL) || (NEW_IN_R_REL != PREV_IN_R_REL) || (NEW_IN_G_REL != PREV_IN_G_REL) || (NEW_IN_B_REL != PREV_IN_B_REL) ||
-    (NEW_IN_W_REL != PREV_IN_W_REL) || (NEW_IN_WW_REL != PREV_IN_WW_REL) || (NEW_IN_CW_REL != PREV_IN_CW_REL) ||
-    (NEW_IN_H_REL != PREV_IN_H_REL) || (NEW_IN_S_REL != PREV_IN_S_REL) || (NEW_IN_V_REL != PREV_IN_V_REL) || (NEW_IN_FX_REL != PREV_IN_FX_REL) ||
-    (NEW_IN_RGB_REL != PREV_IN_RGB_REL) || (NEW_IN_HSV_REL != PREV_IN_HSV_REL) || (NEW_IN_RGBW_REL != PREV_IN_RGBW_REL);
-
-  bool prevEnabled = KNX.running(); // current runtime state is a good proxy here
-
-  // now update the global caches with the NEW values
-  GA_IN_PWR = NEW_IN_PWR;
-  GA_IN_BRI = NEW_IN_BRI;
-  GA_IN_R = NEW_IN_R;
-  GA_IN_G = NEW_IN_G;
-  GA_IN_B = NEW_IN_B;
-  GA_IN_W = NEW_IN_W;
-  GA_IN_CCT = NEW_IN_CCT;
-  GA_IN_WW = NEW_IN_WW;
-  GA_IN_CW = NEW_IN_CW;
-  GA_IN_FX = NEW_IN_FX;
-  GA_IN_PRE = NEW_IN_PRE;
-  GA_IN_H = NEW_IN_H;
-  GA_IN_S = NEW_IN_S;
-  GA_IN_V = NEW_IN_V;
-  GA_IN_RGB = NEW_IN_RGB;
-  GA_IN_HSV = NEW_IN_HSV;
-  GA_IN_RGBW = NEW_IN_RGBW;
-  GA_IN_BRI_REL = NEW_IN_BRI_REL;
-  GA_IN_R_REL = NEW_IN_R_REL;
-  GA_IN_G_REL = NEW_IN_G_REL;
-  GA_IN_B_REL = NEW_IN_B_REL;
-  GA_IN_W_REL = NEW_IN_W_REL;
-  GA_IN_WW_REL = NEW_IN_WW_REL;
-  GA_IN_CW_REL = NEW_IN_CW_REL;
-  GA_IN_H_REL = NEW_IN_H_REL;
-  GA_IN_S_REL = NEW_IN_S_REL;
-  GA_IN_V_REL = NEW_IN_V_REL;
-  GA_IN_FX_REL = NEW_IN_FX_REL;
-  GA_IN_RGB_REL = NEW_IN_RGB_REL;
-  GA_IN_HSV_REL = NEW_IN_HSV_REL;
-  GA_IN_RGBW_REL = NEW_IN_RGBW_REL;
-
-  GA_OUT_PWR = NEW_OUT_PWR;
-  GA_OUT_BRI = NEW_OUT_BRI;
-  GA_OUT_R = NEW_OUT_R;
-  GA_OUT_G = NEW_OUT_G;
-  GA_OUT_B = NEW_OUT_B;
-  GA_OUT_W = NEW_OUT_W;
-  GA_OUT_CCT = NEW_OUT_CCT;
-  GA_OUT_WW = NEW_OUT_WW;
-  GA_OUT_CW = NEW_OUT_CW;
-  GA_OUT_FX = NEW_OUT_FX;
-  GA_OUT_PRE = NEW_OUT_PRE;
-  GA_OUT_H = NEW_OUT_H;
-  GA_OUT_S = NEW_OUT_S;
-  GA_OUT_V = NEW_OUT_V;
-  GA_OUT_RGB = NEW_OUT_RGB;
-  GA_OUT_HSV = NEW_OUT_HSV;
-  GA_OUT_RGBW = NEW_OUT_RGBW;
+  const bool prevEnabled = KNX.running(); // current runtime state is a good proxy here
 
   // Re-apply enhancement to running core (safe to do regardless)
   KNX.setCommunicationEnhancement(commEnhance, commResends, commResendGapMs, commRxDedupMs);
@@ -2269,11 +1971,8 @@ bool KnxIpUsermod::readFromConfig(JsonObject& root) {
 
   // ---- rebuild vs. tweak ----
   // AI: below section was generated by an AI
-  bool gaPlanChanged = previousOffsetL != segmentOffsetL || previousOffsetM != segmentOffsetM || previousOffsetN != segmentOffsetN;
-  for (size_t index = 0; index < centralGAs.size(); ++index) {
-    if (previousGAs[index] != parseGA(centralGAs[index])) gaPlanChanged = true;
-  }
-  const bool rebuildNeeded = anyGAChanged || !prevEnabled || gaPlanChanged;
+  const bool offsetsChanged = previousOffsetL != segmentOffsetL || previousOffsetM != segmentOffsetM || previousOffsetN != segmentOffsetN;
+  const bool rebuildNeeded = anyGAChanged || !prevEnabled || offsetsChanged;
   // AI: end
 
   if (rebuildNeeded) {
