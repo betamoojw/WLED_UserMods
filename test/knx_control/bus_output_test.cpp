@@ -6,6 +6,9 @@
 #include "Arduino.h"
 #include "pgmspace.h"
 
+using std::max;
+using std::min;
+
 // Use the header's ESP8266 malloc path without linking any peripheral driver.
 #define ESP8266
 #define IRAM_ATTR
@@ -168,7 +171,8 @@ static void testSingleWhiteSource() {
     BusManager::initializeABL();
     BusManager::setPixelColor(0, RGBW32(0, 0, 0, 255));
     bus.estimateCurrent();
-    check(bus.getBusProperties().channelMap[1] == source, "preserve the configured white source");
+    const auto* properties = bus.getBusProperties();
+    check(properties && properties->channelMap[1] == source, "preserve the configured white source");
     check(outputs[0]->channel(1) == 255 && bus.getUsedCurrent() == 51, "lone WW or CW draws as full white");
   }
 }
