@@ -46,11 +46,6 @@ void KnxIpCore::end() { _running = false; }
 bool KnxIpCore::begin() { ++begins; _lastIfAddr.s_addr = WLEDNetwork.ip; _running = beginSucceeds; return _running; }
 bool KnxIpCore::rejoinMulticast() { return true; }
 bool KnxIpCore::groupValueRead(uint16_t) { return true; }
-static size_t strlcpy(char* target, const char* source, size_t size) {
-  const size_t length = std::strlen(source);
-  if (size) { const size_t count = std::min(length, size - 1); std::memmove(target, source, count); target[count] = 0; }
-  return length;
-}
 static std::string debugLog;
 static void recordDebug(const char* format, ...) {
   char message[1024];
@@ -63,7 +58,9 @@ static void recordDebug(const char* format, ...) {
 #undef KNX_UM_DEBUGF
 #define KNX_UM_DEBUGF(...) recordDebug(__VA_ARGS__)
 #if defined(KNX_GA_PRODUCTION_HEADER) && !defined(__INTELLISENSE__)
+#define strlcpy hostStrlcpy
 #include KNX_GA_PRODUCTION_HEADER
+#undef strlcpy
 #endif
 
 static unsigned failures = 0, checks = 0;
@@ -247,6 +244,17 @@ int main() {
     check(parseGA(invalid) == 0, "invalid GA rejected");
     check(mod.calculateSegmentGA(invalid, 1) == 0, "invalid base does not generate GA");
   }
+  // Exercise the byte-sized settings through the production ArduinoJson reader.
+  for (int value : {0, 255}) {
+    config["auto_enable_brightness"] = value;
+    config["segment_offset_N"] = value;
+    check(mod.readFromConfig(root) && mod.autoEnableBrightness == value && mod.segmentOffsetN == value,
+          "byte settings accept both endpoints");
+  }
+  config["auto_enable_brightness"] = 256;
+  config["segment_offset_N"] = -1;
+  check(mod.readFromConfig(root) && mod.autoEnableBrightness == 255 && mod.segmentOffsetN == 255,
+        "out-of-range byte settings retain their previous values");
   mod.clearSegmentKOs();
   std::printf("KNX GA: %u checks, %u failures\n", checks, failures);
   return failures ? 1 : 0;

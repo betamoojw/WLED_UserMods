@@ -1942,13 +1942,11 @@ bool KnxIpUsermod::readFromConfig(JsonObject& root) {
   commRxDedupMs = top["communication_rx_dedup"] | commRxDedupMs;
   autoEnableOnColor = top["auto_enable_on_color"] | autoEnableOnColor;
   autoEnableBrightness = top["auto_enable_brightness"] | autoEnableBrightness;
-  if (autoEnableBrightness > 255) autoEnableBrightness = 255;
   segmentOffsetL = top["segment_offset_L"] | segmentOffsetL;
   segmentOffsetM = top["segment_offset_M"] | segmentOffsetM;
   segmentOffsetN = top["segment_offset_N"] | segmentOffsetN;
   if (segmentOffsetL > 31) segmentOffsetL = 31;
   if (segmentOffsetM > 7) segmentOffsetM = 7;
-  if (segmentOffsetN > 255) segmentOffsetN = 255;
 
   // accept either "GA in"/"GA out" (what we save) or "in"/"out"
   JsonObject gIn = top["GA in"];

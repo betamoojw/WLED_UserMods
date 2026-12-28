@@ -46,7 +46,6 @@ uint16_t approximateKelvinFromRGB(uint32_t) { throw std::logic_error("Unexpected
 
 // Keep existing firmware warnings out of the host fixture's warnings-as-errors check.
 #pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wreorder"
 #pragma GCC diagnostic ignored "-Wunused-variable"
 #pragma GCC diagnostic ignored "-Wunused-but-set-variable"
 #include "bus_production.inc"

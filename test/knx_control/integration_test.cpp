@@ -46,7 +46,6 @@ byte errorFlag = ERR_NONE;
 char errorDetails[256] = {};
 // The renderer, effect metadata and C library extensions are host boundaries.
 static int extractModeDefaults(uint8_t, const char*) { return -1; }
-static size_t strlcpy(char* dst, const char* src, size_t n) { return std::snprintf(dst,n,"%s",src); }
 #define strncmp_P std::strncmp
 #define DEBUG_PRINTF_P(...)
 #define TRANSITION_KIND_FADE 0
@@ -54,7 +53,9 @@ static size_t strlcpy(char* dst, const char* src, size_t n) { return std::snprin
 #define TRANSITION_KIND_EFFECT 2
 #define TRANSITION_POWER_TOGGLE 0x30
 #define M12_Pixels 0
+#define strlcpy hostStrlcpy
 #include "segment_production.inc"
+#undef strlcpy
 bool KnxIpCore::_sendSearchResponse(bool, const uint8_t*, int) { return false; }
 
 static unsigned checks, failures;

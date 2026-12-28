@@ -4,6 +4,18 @@
 #include "../../../wled00/const.h"
 #include <algorithm>
 #include <vector>
+
+// Copy configuration strings even when an omitted key falls back to the destination itself.
+inline size_t hostStrlcpy(char* target, const char* source, size_t size) {
+  const size_t length = std::strlen(source);
+  if (size) {
+    const size_t count = std::min(length, size - 1);
+    std::memmove(target, source, count);
+    target[count] = 0;
+  }
+  return length;
+}
+
 // Renderer boundary flag values from FX.h; no rendering logic is reimplemented.
 #define TRANSITION_FADE 0x00
 #define TRANSITION_POWER_OFF 0x10

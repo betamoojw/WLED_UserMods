@@ -136,10 +136,10 @@ BusDigital::BusDigital(const BusConfig &bc)
 , _skip(bc.skipAmount) //sacrificial pixels
 , _colorOrder(bc.colorOrder)
 , _protocolType(bc.type)
+, _driverType(bc.driverType) // Store driver preference (0=RMT, 1=I2S)
 , _milliAmpsPerLed(bc.milliAmpsPerLed)
 , _milliAmpsMax(bc.milliAmpsMax)
 , _milliAmpsLimit(0)
-, _driverType(bc.driverType) // Store driver preference (0=RMT, 1=I2S)
 , _busPtr(nullptr)
 , _properties(bc.properties)
 {

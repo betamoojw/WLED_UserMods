@@ -19,7 +19,7 @@
 #define KNX_UM_DEBUGF(...) Serial.printf(__VA_ARGS__)
 #define KNX_UM_DEBUGLN(msg) Serial.println(msg)
 #else
-#define KNX_UM_DEBUG(...)
+#define KNX_UM_DEBUG(...) ((void)0)
 #define KNX_UM_DEBUGF(...)
 #define KNX_UM_DEBUGLN(msg)
 #endif
