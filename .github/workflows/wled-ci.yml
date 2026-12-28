@@ -5,7 +5,132 @@ on:
     branches:
       - '*'
   pull_request:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'KNX_IP + License_Mgnt + Xiaozhi_MCP (select UserModsDev)'
+        type: choice
+        required: true
+        default: both
+        options:
+          - both
+          - normal
+          - debug
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   wled_build:
+    if: github.event_name != 'workflow_dispatch'
     uses: ./.github/workflows/build.yml
+
+  usermod_tests:
+    name: Test KNX_IP, License_Mgnt and Xiaozhi_MCP
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    outputs:
+      environments: ${{ steps.targets.outputs.environments }}
+    steps:
+      - name: Check out selected ref
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select firmware environments
+        id: targets
+        shell: bash
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          if [[ ! -f platformio_override_knx_ip_xiaozhi_mcp.ini || ! -f tools/knx-ga-test.js ]]; then
+            echo "::error::Missing three-module configuration or KNX tests. Select the UserModsDev branch."
+            exit 1
+          fi
+          normal=custom_esp32dev_knx_ip_xiaozhi_mcp
+          case "$TARGET" in
+            normal) environments=("$normal") ;;
+            debug)  environments=("${normal}_debug") ;;
+            both)   environments=("$normal" "${normal}_debug") ;;
+            *) echo "::error::Unsupported firmware target"; exit 1 ;;
+          esac
+          matrix=$(jq -cn --args '$ARGS.positional' "${environments[@]}")
+          echo "environments=$matrix" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test KNX control, WLED state and network recovery
+        run: python tools/test_knx_control.py
+      - name: Test license compatibility, credentials and logging
+        run: python tools/test_usermod_security.py
+      - name: Test MCP worker shutdown and resource release
+        run: python tools/test_mcp_shutdown.py
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - name: Test web assets and KNX group addresses
+        run: |
+          npm ci
+          npm test
+
+  usermod_build:
+    name: Build ${{ matrix.environment }}
+    if: github.event_name == 'workflow_dispatch'
+    needs: usermod_tests
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJSON(needs.usermod_tests.outputs.environments) }}
+    env:
+      BUILD_ENV: ${{ matrix.environment }}
+    steps:
+      - name: Check out selected ref
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - name: Install PlatformIO and build web assets
+        run: |
+          python -m pip install -r requirements.txt
+          npm ci
+          npm run build
+      - name: Build three-module firmware
+        run: |
+          cp platformio_override_knx_ip_xiaozhi_mcp.ini platformio_override.ini
+          pio run -e "$BUILD_ENV"
+      - name: Verify linked usermods and stage firmware
+        shell: bash
+        run: |
+          build=".pio/build/$BUILD_ENV"
+          readelf --wide --syms --demangle "$build/firmware.elf" |
+            awk '$4 == "FUNC" && $7 != "UND" {print $8}' > "$RUNNER_TEMP/functions"
+          for module in KnxIpUsermod License_Mgnt Xiaozhi_MCP; do
+            if ! grep -Fxq "${module}::setup()" "$RUNNER_TEMP/functions"; then
+              echo "::error::Missing $module in $BUILD_ENV"
+              exit 1
+            fi
+          done
+          test -s "$build/firmware.bin"
+          cp "$build/firmware.bin" "$BUILD_ENV.bin"
+      - name: Upload firmware to this run only
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.environment }}
+          path: ${{ matrix.environment }}.bin
+          if-no-files-found: error
