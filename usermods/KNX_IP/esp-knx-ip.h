@@ -233,6 +233,8 @@ public:
   static float unpack4ByteFloat(const uint8_t* p, uint8_t len);
 
   bool running() const { return _running; }
+  // IPv4 address of the last successful multicast join, in network byte order.
+  uint32_t multicastInterface() const { return _lastIfAddr.s_addr; }
   void clearRegistrations();
   bool _sendSearchResponse(bool extended, const uint8_t* req, int reqLen);
 

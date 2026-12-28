@@ -43,7 +43,7 @@ void KnxIpUsermod::onKnxSegmentEffect(uint8_t, uint8_t) {}
 #include "../../usermods/KNX_IP/esp-knx-ip-conversion.cpp"
 void KnxIpCore::clearRegistrations() { _gos.clear(); _callbacks.clear(); }
 void KnxIpCore::end() { _running = false; }
-bool KnxIpCore::begin() { ++begins; _running = beginSucceeds; return _running; }
+bool KnxIpCore::begin() { ++begins; _lastIfAddr.s_addr = WLEDNetwork.ip; _running = beginSucceeds; return _running; }
 bool KnxIpCore::rejoinMulticast() { return true; }
 bool KnxIpCore::groupValueRead(uint16_t) { return true; }
 static size_t strlcpy(char* target, const char* source, size_t size) {
@@ -207,16 +207,25 @@ int main() {
   mod.loop();
   check(begins == beforeRunning, "running transport is not started again");
   WLEDNetwork.connected = false;
+  mod.loop();
+  check(!KNX.running(), "link loss closes transport despite cached IP");
+  WLEDNetwork.connected = true;
+  const unsigned beforeReconnect = begins;
+  mod.loop();
+  check(KNX.running() && begins == beforeReconnect + 1 && setups == beforeDelete + 1,
+        "same-IP reconnect restores transport without rebuilding GA registrations");
+  const unsigned beforeRebuild = begins;
+  WLEDNetwork.connected = false;
   WLEDNetwork.ip = 0;
   strip.count = 2;
   mod.loop();
-  check(!KNX.running() && begins == beforeRunning, "offline segment rebuild defers transport start");
+  check(!KNX.running() && begins == beforeRebuild, "offline segment rebuild defers transport start");
   WLEDNetwork.connected = true;
   mod.loop();
-  check(!KNX.running() && begins == beforeRunning, "connected network without IP defers transport start");
+  check(!KNX.running() && begins == beforeRebuild, "connected network without IP defers transport start");
   WLEDNetwork.ip = 1;
   mod.loop();
-  check(KNX.running() && begins == beforeRunning + 1, "network recovery restarts transport after segment rebuild");
+  check(KNX.running() && begins == beforeRebuild + 1, "network recovery restarts transport after segment rebuild");
   KNX.end();
   beginSucceeds = false;
   const unsigned beforeFailure = begins;

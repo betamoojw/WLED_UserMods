@@ -19,9 +19,6 @@ static void registerBrightnessCtrlTool(const String& shortDeviceId, const String
 static void registerColorCtrlTool(const String& shortDeviceId, const String& alias);
 static void registerEffectCtrlTool(const String& shortDeviceId, const String& alias);
 
-// Utility functions
-static void getCurrentRGBW(uint8_t& r, uint8_t& g, uint8_t& b, uint8_t& w);
-
 void Xiaozhi_MCP::setup() {
   if (!isEnabled) {
     return;
@@ -82,6 +79,8 @@ void Xiaozhi_MCP::loop() {
       mcpClient.end();
       isSetupDone = false;
     }
+    // After end() detaches the active transport, loop() only reaps the finished worker.
+    mcpClient.loop();
     return;
   }
 
@@ -211,10 +210,12 @@ static void registerGetStatusTool(const String& shortDeviceId, const String& ali
     description,
     "{\"type\":\"object\",\"properties\":{},\"required\":[]}",
     [](const String& args) {
-      // Build a small JSON object describing current status
-      DynamicJsonDocument respDoc(256);
-      uint8_t r, g, b, w;
-      getCurrentRGBW(r, g, b, w);
+      // Keep the ESP32 buffer size and allow for wider JSON slots on other targets.
+      constexpr size_t statusSize = JSON_OBJECT_SIZE(7) + JSON_OBJECT_SIZE(4); // status and nested RGBW
+      DynamicJsonDocument respDoc(max(size_t(256), statusSize));
+      // SEGCOLOR refers to the last effect drawn, which may belong to another segment.
+      const Segment& main = strip.getMainSegment();
+      const uint32_t primary = main.colors[0];
 
       uint8_t bri255 = strip.getBrightness();
       bool on = (bri255 > 0);
@@ -225,7 +226,7 @@ static void registerGetStatusTool(const String& shortDeviceId, const String& ali
       respDoc["brightness255"] = bri255;
       respDoc["brightness"] = briPct;
 
-      int effectIndex = strip.getMainSegment().mode;
+      int effectIndex = main.mode;
       int effectCount = strip.getModeCount();
       respDoc["effect"] = effectIndex;
       respDoc["effectCount"] = effectCount;
@@ -233,10 +234,10 @@ static void registerGetStatusTool(const String& shortDeviceId, const String& ali
       respDoc["effectName"] = effectName ? effectName : "Unknown";
 
       JsonObject color = respDoc.createNestedObject("color");
-      color["r"] = r;
-      color["g"] = g;
-      color["b"] = b;
-      color["w"] = w;
+      color["r"] = R(primary);
+      color["g"] = G(primary);
+      color["b"] = B(primary);
+      color["w"] = W(primary);
 
       String resp;
       serializeJson(respDoc, resp);
@@ -281,7 +282,7 @@ static void registerPowerCtrlTool(const String& shortDeviceId, const String& ali
         briLast = bri;
         bri = 0;
       }
-      stateUpdated(CALL_MODE_DIRECT_CHANGE);
+      stateUpdated(CALL_MODE_DIRECT_CHANGE, strip.getMainSegmentId());
 
       return WebSocketMCP::ToolResponse("{\"success\":true,\"state\":\"" + state + "\"}");
     });
@@ -308,7 +309,7 @@ static void registerBrightnessCtrlTool(const String& shortDeviceId, const String
       // update last-brightness if turning from zero to non-zero
       if (bri != strip.getBrightness()) {
         briLast = bri;
-        stateUpdated(CALL_MODE_DIRECT_CHANGE);
+        stateUpdated(CALL_MODE_DIRECT_CHANGE, strip.getMainSegmentId());
       }
 
       return WebSocketMCP::ToolResponse("{\"success\":true,\"brightness\":" + String(brightness) + "}");
@@ -335,29 +336,14 @@ static void registerColorCtrlTool(const String& shortDeviceId, const String& ali
       uint8_t g = (uint8_t)tg;
       uint8_t b = (uint8_t)tb;
 
-      uint8_t cr, cg, cb, cw;
-      getCurrentRGBW(cr, cg, cb, cw);
-      MCP_UM_DEBUGF("[MCP-UM] R=%d G=%d B=%d <- current setting R=%d G=%d B=%d W=%d\n", r, g, b, cr, cg, cb, cw);
+      Segment& main = strip.getMainSegment();
+      const uint32_t primary = main.colors[0];
+      MCP_UM_DEBUGF("[MCP-UM] R=%d G=%d B=%d <- current setting R=%d G=%d B=%d W=%d\n", r, g, b, R(primary), G(primary), B(primary), W(primary));
       MCP_UM_DEBUGF("[MCP-UM] Current WLED state: bri=%d, on=%d\n", bri, (bri > 0));
 
-      // Retain the local fallback calculation; it does not change global brightness.
-      uint8_t currBri = strip.getBrightness();
-      if (currBri == 0) {
-        currBri = (briLast > 0) ? briLast : 128;
-      }
-
-      // Set the color on the segment
-      uint32_t newColor = RGBW32(r, g, b, cw);
-      strip.getMainSegment().setColor(0, newColor);
-
-      // Update global color variables for GUI synchronization
-      colPri[0] = r;
-      colPri[1] = g;
-      colPri[2] = b;
-      colPri[3] = cw;
-      MCP_UM_DEBUGF("[MCP-UM] segment color and global colPri updated, calling stateUpdated()\n");
-
-      stateUpdated(CALL_MODE_DIRECT_CHANGE);
+      // RGB leaves white and power untouched. Synchronize the GUI from this same segment.
+      main.setColor(0, RGBW32(r, g, b, W(primary)));
+      stateUpdated(CALL_MODE_DIRECT_CHANGE, strip.getMainSegmentId());
 
       return WebSocketMCP::ToolResponse("{\"success\":true,\"color\":{\"r\":" + String(r) + ",\"g\":" + String(g) + ",\"b\":" + String(b) + "}}");
     });
@@ -409,25 +395,12 @@ static void registerEffectCtrlTool(const String& shortDeviceId, const String& al
         }
       }
 
-      // Retain the local fallback calculation; it does not change global brightness.
-      uint8_t currBri = strip.getBrightness();
-      if (currBri == 0) {
-        currBri = (briLast > 0) ? briLast : 128;
-      }
-
+      // Changing an effect leaves global brightness unchanged.
       strip.getMainSegment().setMode((uint8_t)newEffect);
-      stateUpdated(CALL_MODE_DIRECT_CHANGE);
+      stateUpdated(CALL_MODE_DIRECT_CHANGE, strip.getMainSegmentId());
 
       return makeEffectResponse(newEffect);
     });
-}
-
-static void getCurrentRGBW(uint8_t& r, uint8_t& g, uint8_t& b, uint8_t& w) {
-  uint32_t c = SEGCOLOR(0); // primary color slot
-  r = R(c);
-  g = G(c);
-  b = B(c);
-  w = W(c);
 }
 
 const char Xiaozhi_MCP::_name[] PROGMEM = "Xiaozhi_MCP";

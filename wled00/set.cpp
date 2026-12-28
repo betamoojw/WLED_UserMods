@@ -858,8 +858,8 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
 
     JsonObject um = pDoc->createNestedObject("um");
 
-    size_t args = request->args();
-    unsigned j=0;
+    // Usermod parameters can contain credentials. Keep names and values out of diagnostics.
+    const size_t args = request->args();
     for (size_t i=0; i<args; i++) {
       String name = request->argName(i);
       String value = request->arg(i);
@@ -872,14 +872,11 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       if (mod.isNull()) {
         mod = um.createNestedObject(name.substring(0,umNameEnd)); // if it does not exist create it
       }
-      DEBUG_PRINT(name.substring(0,umNameEnd));
-      DEBUG_PRINT(":");
       name = name.substring(umNameEnd+1); // remove mod name from string
 
       // if the resulting name still contains ":" this means nested object
       JsonObject subObj;
       int umSubObj = name.indexOf(":");
-      DEBUG_PRINTF_P("(%d):",umSubObj);
       if (umSubObj>0) {
         subObj = mod[name.substring(0,umSubObj)];
         if (subObj.isNull())
@@ -888,20 +885,15 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
       } else {
         subObj = mod;
       }
-      DEBUG_PRINT(name);
 
       // check if parameters represent array
       if (name.endsWith("[]")) {
         name.replace("[]","");
         value.replace(",",".");      // just in case conversion
         JsonArray ar = subObj[name].as<JsonArray>();
-        bool newArray = ar.isNull();
-        if (newArray) ar = subObj.createNestedArray(name);
+        if (ar.isNull()) ar = subObj.createNestedArray(name);
         if (value.indexOf(".") >= 0) ar.add(value.toFloat());  // we do have a float
         else                         ar.add(value.toInt());    // we may have an int
-        if (newArray) j=0;
-        else          j++;
-        DEBUG_PRINTF_P("[%d] = %s\n", j, value.c_str());
       } else {
         // we are using a hidden field with the same name as our parameter (!before the actual parameter!)
         // to describe the type of parameter (text,float,int), for boolean parameters the first field contains "off"
@@ -920,7 +912,6 @@ void handleSettingsSet(AsyncWebServerRequest *request, byte subPage)
           } else if (type == "int")      subObj[name] = value.toInt();
           else                           subObj[name] = value;  // text fields
         }
-        DEBUG_PRINTF_P(" = %s\n", value.c_str());
       }
     }
     UsermodManager::readFromConfig(um);  // force change of usermod parameters

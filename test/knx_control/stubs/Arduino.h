@@ -8,7 +8,11 @@
 #include <string>
 using byte = uint8_t;
 using boolean = bool;
+#ifdef KNX_INTEGRATION_TEST
+#include "../../usermod_security/stubs/arduino_string.h"
+#else
 using String = std::string;
+#endif
 inline uint32_t testMillis = 1000;
 inline uint32_t millis() { return testMillis; }
 inline void delay(unsigned ms) { testMillis += ms; }

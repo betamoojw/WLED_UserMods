@@ -9,22 +9,9 @@ import subprocess
 import tempfile
 
 
-def write_bus_fixture(root, directory):
-    """Compile the host-safe production sections without the ESP peripheral drivers."""
-    wled = root / "wled00"
-    sections = (
-        (wled / "bus_wrapper.h", "enum LegacyField", "class PixelBusAllocator"),
-        (wled / "colors.cpp", "uint32_t IRAM_ATTR color_fade(", "\n}"),
-        (wled / "colors.cpp", "namespace {\nstruct GammaCurve", "uint32_t WLEDGamma::inverseGamma32"),
-        (wled / "colors.cpp", "uint32_t WLEDGamma::inverseGamma32", "\n}"),
-        (wled / "src" / "WLEDpixelBus" / "WLEDpixelBus.cpp",
-         "namespace WLEDpixelBus {", "// create a 1-wire digital bus"),
-        (wled / "bus_manager.cpp", "static ColorOrderMap _colorOrderMap", "#ifdef ESP8266\n  // 1 MHz clock"),
-        (wled / "bus_manager.cpp", "void BusManager::show()", "uint32_t BusManager::getPixelColor"),
-        (wled / "bus_manager.cpp", "void BusManager::initializeABL()", "// PixelBusAllocator channel tracking"),
-        (wled / "bus_manager.cpp", "// Bus static member definition", None),
-    )
-    with (directory / "bus_production.inc").open("w", encoding="utf-8") as fixture:
+def write_fixture(output, sections):
+    """Compile production sections verbatim and retain source locations for diagnostics."""
+    with output.open("w", encoding="utf-8") as fixture:
         for path, first, last in sections:
             text = path.read_text(encoding="utf-8-sig")
             start = text.index(first)
@@ -36,6 +23,42 @@ def write_bus_fixture(root, directory):
             fixture.write(text[start:end])
             if first == "namespace WLEDpixelBus {":
                 fixture.write("\n}\n")
+
+
+def write_bus_fixture(root, directory):
+    """Compile the host-safe production sections without the ESP peripheral drivers."""
+    wled = root / "wled00"
+    write_fixture(directory / "bus_production.inc", (
+        (wled / "bus_wrapper.h", "enum LegacyField", "class PixelBusAllocator"),
+        (wled / "colors.cpp", "uint32_t IRAM_ATTR color_fade(", "\n}"),
+        (wled / "colors.cpp", "namespace {\nstruct GammaCurve", "uint32_t WLEDGamma::inverseGamma32"),
+        (wled / "colors.cpp", "uint32_t WLEDGamma::inverseGamma32", "\n}"),
+        (wled / "src" / "WLEDpixelBus" / "WLEDpixelBus.cpp",
+         "namespace WLEDpixelBus {", "// create a 1-wire digital bus"),
+        (wled / "bus_manager.cpp", "static ColorOrderMap _colorOrderMap", "#ifdef ESP8266\n  // 1 MHz clock"),
+        (wled / "bus_manager.cpp", "void BusManager::show()", "uint32_t BusManager::getPixelColor"),
+        (wled / "bus_manager.cpp", "void BusManager::initializeABL()", "// PixelBusAllocator channel tracking"),
+        (wled / "bus_manager.cpp", "// Bus static member definition", None),
+    ))
+
+
+def write_mcp_fixture(root, directory):
+    """Link the real tool registration, callbacks and RPC dispatch without the ESP transport."""
+    module = root / "usermods/Xiaozhi_MCP"
+    write_fixture(directory / "mcp_production.inc", (
+        (module / "WebSocketMCP.cpp", "void WebSocketMCP::handleJsonRpcMessage(", None),
+        (module / "Xiaozhi_MCP.cpp", "static WebSocketMCP mcpClient;", "void Xiaozhi_MCP::setup()"),
+        (module / "Xiaozhi_MCP.cpp", "static void onConnectionStatus(bool connected) {", "const char Xiaozhi_MCP::_name"),
+    ))
+
+
+def write_network_fixture(root, directory):
+    """Use the production UDP lifecycle and ESP32 retry logic with offline sockets."""
+    module = root / "usermods/KNX_IP"
+    write_fixture(directory / "network_production.inc", (
+        (module / "esp-knx-ip.cpp", "bool KnxIpCore::begin()", "void KnxIpCore::loop()"),
+        (module / "usermod_knx_ip.cpp", "void KnxIpUsermod::retryKnxStart()", "\n}"),
+    ))
 
 
 def main():
@@ -51,7 +74,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="wled-knx-") as temporary:
         directory = Path(temporary)
         exe = directory / ("knx-control.exe" if os.name == "nt" else "knx-control")
-        integration = ["integration_test.cpp", "bus_output_test.cpp"]
+        integration = ["integration_test.cpp", "bus_output_test.cpp", "network_test.cpp"]
         sources = ["control_test.cpp", *integration]
         if args.examples or args.unit_only:
             sources = ["control_test.cpp"]
@@ -59,6 +82,24 @@ def main():
             sources = integration
         if "bus_output_test.cpp" in sources:
             write_bus_fixture(root, directory)
+        if "network_test.cpp" in sources:
+            write_network_fixture(root, directory)
+        if "integration_test.cpp" in sources:
+            write_mcp_fixture(root, directory)
+            knx = root / "usermods/KNX_IP/usermod_knx_ip.cpp"
+            write_fixture(directory / "segment_production.inc", (
+                (root / "wled00/FX.h", "#define DEFAULT_SPEED ", "#ifndef MIN"),
+                (root / "wled00/FX_fcn.cpp", "Segment &Segment::setOpacity(", "Segment &Segment::setPalette("),
+                (knx, "static bool parseAddressComponent(", "void KnxIpUsermod::analyzeGAConflicts("),
+                (knx, "void KnxIpUsermod::clearSegmentKOs(", "#ifdef UNIT_TEST"),
+                (knx, "void KnxIpUsermod::onKnxSegmentPower(", "bool KnxIpUsermod::readEspInternalTempC("),
+            ))
+            write_fixture(directory / "temperature_production.inc", (
+                (knx, "bool KnxIpUsermod::publishTemperatureIfChanged(", "void KnxIpUsermod::setSystemClockYMDHMS("),
+            ))
+            write_fixture(directory / "license_production.inc", (
+                (root / "usermods/License_Mgnt/License_Mgnt.cpp", "void License_Mgnt::warningEffectBeforeReboot()", "\n}"),
+            ))
         for source in sources:
             subprocess.run(compiler + ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
                            "-Wno-unused-function", "-Wno-unused-parameter", "-DKNX_UM_SUPPRESS_WARN",

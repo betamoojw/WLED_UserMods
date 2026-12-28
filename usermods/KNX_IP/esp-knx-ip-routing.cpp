@@ -113,7 +113,7 @@ bool KnxIpCore::sendCemiToGroup(uint16_t ga, KnxService svc, const uint8_t* asdu
     }
     _txPackets++;
     KNX_LOG("TX: sent %d bytes rpt=%u/%u (txPackets=%u)", p, (unsigned)(i + 1), (unsigned)repeats, (unsigned)_txPackets);
-    if (_enhancedGapMs) delay(_enhancedGapMs);
+    if (_enhancedGapMs && i + 1 < repeats) delay(_enhancedGapMs); // Space repeats only, never the last frame.
   }
   return true;
 }

@@ -311,7 +311,7 @@ void KnxIpUsermod::onKnxRGBWRel(uint8_t rCtl, uint8_t gCtl, uint8_t bCtl, uint8_
 }
 
 void KnxIpUsermod::onKnxPreset(uint8_t preset) {
-  _lastPreset = preset; // remember for status OUT
+  // WLED applies presets asynchronously. Only currentPreset confirms the applied state.
   applyPreset(preset);
   scheduleStatePublish();
 }

@@ -129,7 +129,8 @@ bool License_Mgnt::readFromConfig(JsonObject& root) {
 void License_Mgnt::warningEffectBeforeReboot() {
   strip.getMainSegment().setColor(0, RGBW32(255, 0, 0, 100));
   strip.getMainSegment().setMode(FX_MODE_BLINK);
-  colorUpdated(CALL_MODE_DIRECT_CHANGE);
+  // Publish the warning from the main segment without reapplying stale legacy colors to selected segments.
+  stateUpdated(CALL_MODE_DIRECT_CHANGE, strip.getMainSegmentId());
 
   LM_UM_DEBUGLN("[LM-UM] Warning effect before reboot triggered\n");
   rebootRequested = true;

@@ -11,9 +11,11 @@ struct sockaddr {};
 using ssize_t = std::ptrdiff_t;
 inline std::vector<std::vector<uint8_t>> sentDatagrams;
 inline bool failSend = false;
+inline uint16_t failAddress = 0;
 inline ssize_t sendto(int, const void* data, size_t len, int, const sockaddr*, size_t) {
   if (failSend) return -1;
   const auto* p = static_cast<const uint8_t*>(data);
+  if (failAddress && len >= 14 && ((p[12] << 8) | p[13]) == failAddress) return -1;
   sentDatagrams.emplace_back(p, p + len);
   return ssize_t(len);
 }

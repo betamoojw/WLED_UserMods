@@ -193,6 +193,10 @@ private:
   void retryKnxStart();
   uint32_t _lastKnxStartAttempt = 0;
   bool _knxStartAttempted = false;
+#ifdef ARDUINO_ARCH_ESP32
+  bool _waitingForWifi = false;
+  uint32_t _wifiConnectedAt = 0;
+#endif
   uint8_t _gaPlanSegments = 0;
   bool _gaPlanValid = false;
   mutable char _gaConflictDetails[256] = {};
@@ -213,7 +217,9 @@ private:
   uint16_t _publishedMain = UINT16_MAX;
 
   // --- TX coalescing flags/timer ---
-  unsigned long _nextTxAt = 0;
+  uint32_t _nextTxAt = 0;
+  bool _txScheduled = false;
+  uint16_t _retryColors = 0; // One bit per channel or composite that failed locally.
   bool _pendingTxPower = false, _pendingTxBri = false, _pendingTxFx = false;
   bool _pendingTxColor = false;  // any RGBW/CCT change pending
   bool _pendingTxPreset = false; // preset index change pending
@@ -249,21 +255,46 @@ private:
   uint16_t* GA_SEG_OUT_BRI = nullptr; // Array of brightness output GAs per segment
   uint16_t* GA_SEG_OUT_FX = nullptr;  // Array of effect output GAs per segment
   uint8_t numSegments = 0;            // Current number of segments
+  static constexpr uint8_t MAX_KNX_SEGMENTS = 32;
+  enum SegmentObject : uint8_t { Power = 1, Brightness = 2, Effect = 4 };
+  struct SegmentFeedback {
+    bool on;
+    uint8_t opacity, mode, valid;
+  };
+  SegmentFeedback _feedback[MAX_KNX_SEGMENTS] = {};
+  uint8_t _nextSegment = 0;
 
-  // Track last preset value we set (used for OUT if configured)
-  uint8_t _lastPreset = 0;
+  // Baseline for computing changed color objects.
   uint8_t LAST_R = 0, LAST_G = 0, LAST_B = 0;
   uint8_t LAST_W = 0;     // 0..255
   uint8_t LAST_CCT = 127; // 0=warm, 255=cold
 
-  // Last alarm states to send only on change
-  bool lastIntTempAlarmState = false;
-  bool lastDallasTempAlarmState = false;
+  // Keep sensor decisions separate from the last successful KNX transmissions.
+  struct TemperatureState {
+    float sentValue = 0;
+    bool refreshValue = true;
+    bool refreshAlarm = false;
+    bool alarm = false;
+    bool sentAlarm = false;
+  } _espTemp, _dallasTemp;
+  uint32_t _lastTemperatureCheck = 0;
 
   // Outbound state
   void publishState();
   void scheduleStatePublish();
   void processPendingState();
+  uint8_t segmentChanges(uint8_t index);
+  void publishPendingSegment();
+  void scheduleRetry();
+
+  // A new socket or address plan needs a full snapshot, even if WLED did not change.
+  void requestStateRefresh() {
+    _firstSchedule = true;
+    _scheduledMain = _publishedMain = UINT16_MAX;
+    _txScheduled = false;
+    _nextSegment = 0;
+    scheduleStatePublish();
+  }
 
   void registerColorHandlers();
 
@@ -305,7 +336,7 @@ private:
   void onKnxSegmentRGB(uint8_t segmentIndex, uint8_t r, uint8_t g, uint8_t b);
   void onKnxSegmentEffect(uint8_t segmentIndex, uint8_t fxIndex);
 
-  void evalAndPublishTempAlarm(uint16_t ga, float tempC, float maxC, bool& lastState, const char* tag);
+  bool evalAndPublishTempAlarm(uint16_t ga, float tempC, float maxC, TemperatureState& state);
 
   // System clock
   void setSystemClockYMDHMS(int year, int month, int day, int hour, int minute, int second);
@@ -331,7 +362,7 @@ private:
 
   bool readEspInternalTempC(float& outC) const; // ESP32 internal sensor; excludes ESP32-S2
   bool readDallasTempC(float& outC) const;      // Optional wled_get_temperature_c provider
-  void publishTemperatureIfChanged();           // send only if temperature actually changed
+  bool publishTemperatureIfChanged(bool refresh);
 
   // mapping helpers
   uint8_t kelvinToCct255(uint16_t k) const;

@@ -93,9 +93,6 @@ static LedProfile detectLedProfileFromSegments() {
 // Track last-sent preset so we only transmit GA_OUT_PRE when it changes  
 static int s_lastPresetSent = -1; // -1 sentinel; currentPreset is byte
 
-static float g_lastEspTemp = -999.0f;    // sentinel for ESP internal temp
-static float g_lastDallasTemp = -999.0f; // sentinel for Dallas temp
-
 // single global KNX instance is declared in esp-knx-ip.{h,cpp}
 extern KnxIpCore KNX;
 
@@ -590,7 +587,7 @@ void KnxIpUsermod::registerSegmentKOs() {
   clearSegmentKOs();
 
   // how many WLED segments?
-  numSegments = std::min<unsigned>(strip.getSegmentsNum(), 32);
+  numSegments = std::min<unsigned>(strip.getSegmentsNum(), MAX_KNX_SEGMENTS);
   if (numSegments == 0) {
     KNX_UM_DEBUGF("[KNX-UM] No segments found, skipping per-segment KO registration\n");
     return;
@@ -735,11 +732,12 @@ void KnxIpUsermod::onKnxSegmentPower(uint8_t segmentIndex, bool on) {
   if (segmentIndex >= strip.getSegmentsNum()) return;
 
   Segment& segment = strip.getSegment(segmentIndex);
-  segment.on = on;
+  if (!segment.isActive() || segment.on == on) return;
+  segment.setOption(SEG_OPTION_ON, on);
 
   KNX_UM_DEBUGF("[KNX-UM] Segment %d power: %s\n", segmentIndex, on ? "ON" : "OFF");
   stateUpdated(CALL_MODE_DIRECT_CHANGE, segmentIndex);
-  // Note: Don't call scheduleStatePublish() to avoid feedback loops
+  scheduleStatePublish();
 }
 
 void KnxIpUsermod::onKnxSegmentBrightness(uint8_t segmentIndex, uint8_t pct) {
@@ -749,11 +747,13 @@ void KnxIpUsermod::onKnxSegmentBrightness(uint8_t segmentIndex, uint8_t pct) {
   uint8_t bri255 = pct_to_0_255(pct);
 
   Segment& segment = strip.getSegment(segmentIndex);
-  segment.opacity = bri255;
-  if (bri255 > 0) segment.on = true;
+  if (!segment.isActive() || (segment.opacity == bri255 && (!bri255 || segment.on))) return;
+  segment.setOpacity(bri255);
+  if (bri255 > 0) segment.setOption(SEG_OPTION_ON, true);
 
   KNX_UM_DEBUGF("[KNX-UM] Segment %d brightness: %d%% (%d/255)\n", segmentIndex, pct, bri255);
   stateUpdated(CALL_MODE_DIRECT_CHANGE, segmentIndex);
+  scheduleStatePublish();
 }
 
 void KnxIpUsermod::onKnxSegmentRGB(uint8_t segmentIndex, uint8_t r, uint8_t g, uint8_t b) {
@@ -773,10 +773,12 @@ void KnxIpUsermod::onKnxSegmentEffect(uint8_t segmentIndex, uint8_t fxIndex) {
   if (segmentIndex >= strip.getSegmentsNum()) return;
 
   Segment& segment = strip.getSegment(segmentIndex);
-  segment.mode = fxIndex;
+  if (!segment.isActive() || fxIndex >= strip.getModeCount() || segment.mode == fxIndex) return;
+  segment.setMode(fxIndex);
 
   KNX_UM_DEBUGF("[KNX-UM] Segment %d effect: %d\n", segmentIndex, fxIndex);
   stateUpdated(CALL_MODE_DIRECT_CHANGE, segmentIndex);
+  scheduleStatePublish();
 }
 
 bool KnxIpUsermod::readEspInternalTempC(float& outC) const {
@@ -813,90 +815,54 @@ bool KnxIpUsermod::readDallasTempC(float& outC) const {
   return false;
 }
 
-void KnxIpUsermod::publishTemperatureIfChanged() {
-  if (!KNX.running()) {
-    return;
+// Track each output independently so an alarm retry does not repeat a delivered temperature.
+bool KnxIpUsermod::publishTemperatureIfChanged(bool refresh) {
+  _lastTemperatureCheck = millis();
+  if (refresh) {
+    _espTemp.refreshValue = _dallasTemp.refreshValue = true;
+    _espTemp.refreshAlarm = _dallasTemp.refreshAlarm = true;
   }
+  if (!KNX.running()) return false;
 
-  KNX_UM_DEBUGF("[KNX-UM][TEMP] publishTemperatureIfChanged() called\n");
-
-  bool anyTempChanged = false;
-
-  // Check ESP internal temperature
-  if (GA_OUT_INT_TEMP) {
-    float tEsp;
-    if (readEspInternalTempC(tEsp)) {
-      // Compare with last published value (with 0.1°C tolerance for floating point)
-      if (_firstSchedule || fabs(tEsp - g_lastEspTemp) >= 0.05f) {
-        uint8_t buf[4];
-        KnxIpCore::pack4ByteFloat(tEsp, buf);
-        bool ok = KNX.groupValueWrite(GA_OUT_INT_TEMP, buf, 4);
-        KNX_UM_DEBUGF("TX ESP internal Temp: %.1f °C (%s)\n", tEsp, ok ? "OK" : "FAIL");
-        evalAndPublishTempAlarm(GA_OUT_INT_TEMP_ALARM, tEsp, intTempAlarmMaxC, lastIntTempAlarmState, "ESP-int");
-        g_lastEspTemp = tEsp;
-        anyTempChanged = true;
+  bool success = true;
+  auto publish = [&](TemperatureState& state, float tempC, uint16_t ga, uint16_t alarmGa, float maxC) {
+    if (ga && (state.refreshValue || fabsf(tempC - state.sentValue) >= 0.05f)) {
+      uint8_t buf[4];
+      KnxIpCore::pack4ByteFloat(tempC, buf);
+      const bool ok = KNX.groupValueWrite(ga, buf, 4);
+      KNX_UM_DEBUGF("[KNX-UM][TEMP] 0x%04X %.1f C (%s)\n", ga, tempC, ok ? "OK" : "FAIL");
+      if (ok) {
+        state.sentValue = tempC;
+        state.refreshValue = false;
+      } else {
+        state.refreshValue = true;
+        success = false;
       }
     }
-  }
+    if (alarmGa && !evalAndPublishTempAlarm(alarmGa, tempC, maxC, state)) success = false;
+  };
 
-  // Check Dallas temperature
-  if (GA_OUT_TEMP) {
-    float tDallas;
-    if (readDallasTempC(tDallas)) {
-      // Compare with last published value (with 0.1°C tolerance for floating point)
-      if (_firstSchedule || fabs(tDallas - g_lastDallasTemp) >= 0.05f) {
-        uint8_t buf[4];
-        KnxIpCore::pack4ByteFloat(tDallas, buf);
-        bool ok = KNX.groupValueWrite(GA_OUT_TEMP, buf, 4);
-        KNX_UM_DEBUGF("TX Dallas Temp: %.1f °C (%s)\n", tDallas, ok ? "OK" : "FAIL");
-        evalAndPublishTempAlarm(GA_OUT_TEMP_ALARM, tDallas, dallasTempAlarmMaxC, lastDallasTempAlarmState, "Dallas");
-        g_lastDallasTemp = tDallas;
-        anyTempChanged = true;
-      }
-    }
-  }
-
-  if (!anyTempChanged && !_firstSchedule) {
-    KNX_UM_DEBUGF("[KNX-UM][TEMP] No temperature changes detected - skipping publish\n");
-  }
+  float tempC;
+  if ((GA_OUT_INT_TEMP || GA_OUT_INT_TEMP_ALARM) && readEspInternalTempC(tempC))
+    publish(_espTemp, tempC, GA_OUT_INT_TEMP, GA_OUT_INT_TEMP_ALARM, intTempAlarmMaxC);
+  if ((GA_OUT_TEMP || GA_OUT_TEMP_ALARM) && readDallasTempC(tempC))
+    publish(_dallasTemp, tempC, GA_OUT_TEMP, GA_OUT_TEMP_ALARM, dallasTempAlarmMaxC);
+  return success;
 }
 
-void KnxIpUsermod::evalAndPublishTempAlarm(uint16_t ga, float tempC, float maxC, bool& lastState, const char* tag) {
-  if (!ga) return; // not configured
+// Retain the trip decision inside the hysteresis band even when transmission fails.
+bool KnxIpUsermod::evalAndPublishTempAlarm(uint16_t ga, float tempC, float maxC, TemperatureState& state) {
+  if (!(maxC > -100.0f)) state.alarm = false; // Disabled threshold clears an active alarm.
+  else if (tempC >= maxC) state.alarm = true; // Trip wins at the boundary with zero hysteresis.
+  else if (tempC <= maxC - tempAlarmHystC) state.alarm = false;
+  if (!state.refreshAlarm && state.alarm == state.sentAlarm) return true;
 
-  // Disabled threshold? Allow negative to mean "off"
-  if (!(maxC > -100.0f)) {
-    // Optional: clear if previously set
-    if (lastState) {
-      uint8_t b0 = 0;
-      KNX.groupValueWrite(ga, &b0, 1);
-      lastState = false;
-      KNX_UM_DEBUGF("[KNX-UM][TEMP] %s alarm DISABLED -> send 0 to 0x%04X\n", tag, ga);
-    }
-    return;
-  }
-
-  bool trip = (tempC >= maxC);
-  bool clear = (tempC <= (maxC - tempAlarmHystC));
-
-  bool newState = lastState;
-  if (!lastState && trip)
-    newState = true; // 0 -> 1 (trip)
-  else if (lastState && clear)
-    newState = false; // 1 -> 0 (clear)
-
-  if (newState != lastState) {
-    uint8_t bit = newState ? 1 : 0;             // DPST-1-5: 1 = alarm active
-    bool ok = KNX.groupValueWrite(ga, &bit, 1); // core packs 1-bit correctly
-    KNX_UM_DEBUGF("[KNX-UM][TEMP] %s alarm %s @ %.2f°C (thr=%.2f°C, hyst=%.2f) -> GA 0x%04X (%s)\n",
-                  tag, newState ? "ON" : "OFF", tempC, maxC, tempAlarmHystC, ga, ok ? "OK" : "FAIL");
-    lastState = newState;
-  } else {
-    KNX_UM_DEBUGF("[KNX-UM][TEMP] %s alarm unchanged (%s) @ %.2f°C "
-                  "(thr=%.2f°C, hyst=%.2f)\n",
-                  tag, lastState ? "ON" : "OFF",
-                  tempC, maxC, tempAlarmHystC);
-  }
+  const uint8_t bit = state.alarm ? 1 : 0; // DPST-1-5
+  const bool ok = KNX.groupValueWrite(ga, &bit, 1);
+  KNX_UM_DEBUGF("[KNX-UM][TEMP] 0x%04X alarm %u @ %.2f C (%s)\n", ga, bit, tempC, ok ? "OK" : "FAIL");
+  state.refreshAlarm = !ok;
+  if (ok) state.sentAlarm = state.alarm;
+  return ok;
 }
 
 void KnxIpUsermod::setSystemClockYMDHMS(int year, int month, int day, int hour, int minute, int second) {
@@ -1694,6 +1660,9 @@ void KnxIpUsermod::setup() {
   yield();
 
   bool ok = KNX.begin();
+  _lastKnxStartAttempt = millis();
+  _knxStartAttempted = !ok;
+  if (ok) requestStateRefresh();
   KNX_UM_DEBUGF("[KNX-UM] KNX.begin() -> %s (localIP=%s)\n", ok ? "OK" : "FAILED", ip.toString().c_str());
 
   // Send UDP debug for remote monitoring
@@ -1710,26 +1679,55 @@ void KnxIpUsermod::setup() {
 }
 
 // AI: below section was generated by an AI
+// Retire stale sockets on link loss, even when DHCP will return the same IP.
 void KnxIpUsermod::retryKnxStart() {
-  if (!enabled || !_gaPlanValid || KNX.running()) return;
-  if (!WLEDNetwork.isConnected() || !WLEDNetwork.localIP()) return;
+  if (!enabled || !_gaPlanValid) return;
+  const uint32_t ip = WLEDNetwork.isConnected() ? uint32_t(WLEDNetwork.localIP()) : 0;
+  if (!ip || ip == UINT32_MAX) {
+    if (KNX.running()) KNX.end();
+#ifdef ARDUINO_ARCH_ESP32
+    _waitingForWifi = false;
+#endif
+    return;
+  }
+  if (KNX.running()) {
+    if (KNX.multicastInterface() == ip) return;
+    if (KNX.rejoinMulticast()) {
+      requestStateRefresh();
+      return;
+    }
+    KNX.end();
+    _knxStartAttempted = true;
+    _lastKnxStartAttempt = millis();
+    return;
+  }
   constexpr uint32_t RETRY_INTERVAL_MS = 1000;
   const uint32_t now = millis();
-  if (_knxStartAttempted && uint32_t(now - _lastKnxStartAttempt) < RETRY_INTERVAL_MS) return;
-  _lastKnxStartAttempt = now;
-  _knxStartAttempted = true;
-
-  // Same lwIP safety as in setup() - prevent "Invalid mbox" crash
 #ifdef ARDUINO_ARCH_ESP32
+  // Give lwIP the same startup grace period as setup() without blocking LEDs.
   if (!WLEDNetwork.isEthernet()) {
-    delay(100);
+    constexpr uint32_t WIFI_READY_MS = 100;
+    if (!_waitingForWifi) {
+      _wifiConnectedAt = now;
+      _waitingForWifi = true;
+    }
+    if (uint32_t(now - _wifiConnectedAt) < WIFI_READY_MS) return;
     if (WiFi.status() != WL_CONNECTED) return;
   }
 #endif
+  if (_knxStartAttempted && uint32_t(now - _lastKnxStartAttempt) < RETRY_INTERVAL_MS) return;
+  _lastKnxStartAttempt = now;
+  _knxStartAttempted = true;
   yield();
   const bool ok = KNX.begin();
   KNX_UM_DEBUGF("[KNX-UM] KNX.begin() retry -> %s\n", ok ? "OK" : "FAILED");
-  if (ok) _knxStartAttempted = false;
+  if (ok) {
+    _knxStartAttempted = false;
+#ifdef ARDUINO_ARCH_ESP32
+    _waitingForWifi = false;
+#endif
+    requestStateRefresh();
+  }
 }
 // AI: end
 
@@ -1798,24 +1796,6 @@ void KnxIpUsermod::loop() {
       if (KNX.running()) {
         const uint16_t primer = knxMakeGroupAddress(0, 0, 1);
         KNX.groupValueRead(primer);
-      }
-    }
-  }
-
-  // Detect network IP changes and refresh IGMP membership without tearing socket down
-  static IPAddress _lastIpForKnx;
-  if (KNX.running()) {
-    IPAddress cur = WLEDNetwork.localIP();
-    if (cur && cur.toString() != String("0.0.0.0")) {
-      if (_lastIpForKnx != cur) {
-        KNX_UM_DEBUGF("[KNX-UM] Network IP changed %s -> %s, refreshing KNX multicast membership...\n",
-                      _lastIpForKnx.toString().c_str(), cur.toString().c_str());
-        if (!KNX.rejoinMulticast()) {
-          // Fallback: hard restart the KNX socket if rejoin fails
-          KNX.end();
-          KNX.begin();
-        }
-        _lastIpForKnx = cur;
       }
     }
   }
@@ -2315,16 +2295,17 @@ bool KnxIpUsermod::readFromConfig(JsonObject& root) {
   } else {
     // Lightweight path: keep socket, just refresh IGMP and tweak runtime
     if (KNX.running()) {
-      if (!KNX.rejoinMulticast()) { // refresh IP_ADD_MEMBERSHIP + MULTICAST_IF
+      if (KNX.rejoinMulticast()) {
+        // Optional primer
+        uint16_t primer = knxMakeGroupAddress(0, 0, 1);
+        KNX.groupValueRead(primer);
+      } else {
         KNX.end();
-        KNX.begin();
+        _lastKnxStartAttempt = millis();
+        _knxStartAttempted = true;
       }
-      // Optional primer
-      uint16_t primer = knxMakeGroupAddress(0, 0, 1);
-      KNX.groupValueRead(primer);
     } else {
-      // Enabled but not running yet (e.g., Wi-Fi not ready) → try to start
-      KNX.begin(); // joins multicast, sets TTL/LOOP/IF
+      retryKnxStart(); // Apply the same network checks and rate limit as loop().
     }
   }
 

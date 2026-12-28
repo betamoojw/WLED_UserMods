@@ -25,6 +25,10 @@ def main():
         getter = "template<typename DestType>\nbool getJsonValue" + between(
             declarations, "template<typename DestType>\nbool getJsonValue", "template<typename DestType, typename DefaultType>")
         (temp / "production_get_json_value.h").write_text(getter, encoding="utf-8")
+        settings = (root / "wled00/set.cpp").read_text(encoding="utf-8")
+        start = '    JsonObject um = pDoc->createNestedObject("um");'
+        form = start + between(settings, start, "    UsermodManager::readFromConfig(um);")
+        (temp / "production_um_form.inc").write_text(form, encoding="utf-8")
         protocol = (root / "usermods/Xiaozhi_MCP/WebSocketMCP.cpp").read_text(encoding="utf-8")
         util = (root / "wled00/util.cpp").read_text(encoding="utf-8")
         # These complete definitions occupy the tail of each translation unit.

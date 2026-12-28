@@ -10,15 +10,29 @@
 #include <unordered_map>
 #include <vector>
 #include <cstdio>
+#include <atomic>
 #include "wled.h"
+#define XIAOZHI_MCP_SUPPRESS_WARN
+#define MCP_UM_DEBUGLN(...)
+#define MCP_UM_DEBUGF(...)
 #define private public
 #include "../../usermods/KNX_IP/usermod_knx_ip.h"
+#include "../../usermods/Xiaozhi_MCP/WebSocketMCP.h"
 #undef private
 #include "../../wled00/src/led_state.cpp"
 #include "../../usermods/KNX_IP/knx_color_control.cpp"
 #include "../../usermods/KNX_IP/knx_state.cpp"
 #include "../../usermods/KNX_IP/esp-knx-ip-routing.cpp"
 #include "../../usermods/KNX_IP/esp-knx-ip-conversion.cpp"
+
+// Only the device identifier and outgoing WebSocket are simulated.
+static String getDeviceId() { return "TEST-device"; }
+static String mcpReply;
+WebSocketMCP::WebSocketMCP() = default;
+WebSocketMCP::~WebSocketMCP() = default;
+// Capture the complete JSON-RPC envelope at the transport boundary.
+bool WebSocketMCP::sendMessage(const String& message) { mcpReply = message; return true; }
+#include "mcp_production.inc"
 
 KnxIpCore KNX;
 void KnxIpUsermod::setup() {}
@@ -28,7 +42,19 @@ bool KnxIpUsermod::readFromConfig(JsonObject&) { return true; }
 void KnxIpUsermod::addToJsonInfo(JsonObject&) {}
 void KnxIpUsermod::addToJsonState(JsonObject&) {}
 void KnxIpUsermod::appendConfigData(Print&) {}
-void KnxIpUsermod::publishTemperatureIfChanged() {}
+byte errorFlag = ERR_NONE;
+char errorDetails[256] = {};
+// The renderer, effect metadata and C library extensions are host boundaries.
+static int extractModeDefaults(uint8_t, const char*) { return -1; }
+static size_t strlcpy(char* dst, const char* src, size_t n) { return std::snprintf(dst,n,"%s",src); }
+#define strncmp_P std::strncmp
+#define DEBUG_PRINTF_P(...)
+#define TRANSITION_KIND_FADE 0
+#define TRANSITION_KIND_DEFAULT 1
+#define TRANSITION_KIND_EFFECT 2
+#define TRANSITION_POWER_TOGGLE 0x30
+#define M12_Pixels 0
+#include "segment_production.inc"
 bool KnxIpCore::_sendSearchResponse(bool, const uint8_t*, int) { return false; }
 
 static unsigned checks, failures;
@@ -44,11 +70,13 @@ static void reset() {
   strip.getMainSegment().mode = 50;
   Segment::renderedColor = RGBW32(9,9,9,9);
   bri = 100; briOld16 = briT16 = uint16_t(bri) << 8;
+  strip.lastBrightness16 = briT16;
   currentPreset = 0; stateChanged = false;
   setValuesFromSegment(0);
   stateUpdates = colorUpdates = publishes = colorWrites = brightnessWrites = modeWrites = 0;
   interfaceUpdateCallMode = CALL_MODE_INIT;
   notificationModes.clear(); sentDatagrams.clear(); failSend = false;
+  failAddress = 0;
   testMillis = 1000;
   nightlightActive = nightlightActiveOld = transitionActive = false;
   KNX = KnxIpCore{}; KNX._running = true; KNX.setIndividualAddress(0x1101);
@@ -187,6 +215,14 @@ static void testEnhancedDimming() {
   KNX.onGroup(0x0801,[&](uint16_t,DptMain,KnxService,const uint8_t*,uint8_t){++bitCalls;});
   receive(0x0801,{0},true); testMillis+=20; receive(0x0801,{1},true);
   check(bitCalls==1,"DPT1 toggle throttle retained");
+  const auto start = testMillis;
+  sentDatagrams.clear();
+  KNX.setCommunicationEnhancement(false,3,50,700);
+  KNX.write1Bit(m.GA_OUT_PWR,true);
+  check(testMillis == start && sentDatagrams.size() == 1,"disabled enhancement has no residual send delay");
+  KNX.setCommunicationEnhancement(true,3,50,700);
+  KNX.write1Bit(m.GA_OUT_PWR,true);
+  check(testMillis == start + 100 && sentDatagrams.size() == 4,"three copies have only two intervening gaps");
 }
 
 static void testCoalescingAndStops() {
@@ -286,10 +322,230 @@ static void testFeedbackAndGuards() {
   check(payload(autoOn.GA_OUT_RGB,{0,0,128}),"pending legitimate color feedback survives STOP");
 }
 
+// Dispatch real MCP calls, then read the serialized reply and the outgoing KNX packets.
+static void testMcpMainSegment() {
+  reset();
+  strip.main = 1;
+  strip.firstSelected = 0;
+  strip.segments[1].selected = false;
+  auto& main = strip.getMainSegment();
+  main.colors[0] = RGBW32(1,2,3,11);
+  main.mode = 4;
+  strip.segments[0].colors[0] = Segment::renderedColor = RGBW32(55,66,77,99);
+  KnxIpUsermod knx;
+  configure(knx);
+  prime(knx);
+  onConnectionStatus(true);
+  onConnectionStatus(false);
+  onConnectionStatus(true);
+  check(mcpClient.getToolCount()==6,"MCP reconnect registers each tool once");
+
+  DynamicJsonDocument response(2048), content(1024);
+  // Check both layers of the MCP reply and never reuse data from an earlier call.
+  auto call = [&](const char* tool, const char* args) {
+    mcpReply = "";
+    content.clear();
+    mcpClient.handleJsonRpcMessage(String(R"({"id":7,"method":"tools/call","params":{"name":"led_)") +
+      tool + R"(_TEST","arguments":)" + args + "}}");
+    check(!deserializeJson(response,mcpReply) && response["id"]==7 && response["result"]["isError"]==false,
+          "MCP tool is registered and responds");
+    check(!deserializeJson(content,response["result"]["content"][0]["text"].as<String>()),"MCP tool result is JSON");
+  };
+
+  call("status","{}");
+  check(content["color"]["r"]==1 && content["color"]["g"]==2 && content["color"]["b"]==3 &&
+        content["color"]["w"]==11 && content["effect"]==4,"MCP status uses main RGBW and mode before rendering");
+  check(!stateUpdates && sentDatagrams.empty(),"MCP status does not change WLED or KNX");
+  call("color",R"({"r":9,"g":4,"b":2})");
+  check(content["success"]==true && main.colors[0]==RGBW32(9,4,2,11),"MCP RGB preserves main white");
+  check(colPri[0]==9 && colPri[3]==11 && notifiedColor[0]==9 && notifiedColor[3]==11 &&
+        interfaceUpdateCallMode==CALL_MODE_DIRECT_CHANGE,"WLED notification and UI use main RGBW");
+  knx.scheduleStatePublish(); flush(knx);
+  check(payload(knx.GA_OUT_RGBW,{9,4,2,11,0,0}) && !packet(knx.GA_OUT_W),"MCP publishes correct KNX RGBW without a white change");
+  sentDatagrams.clear();
+  call("effect",R"({"effect":"next"})");
+  check(main.mode==5 && effectCurrent==5 && notifiedEffect==5,"MCP effect notification uses main segment");
+  knx.scheduleStatePublish(); flush(knx);
+  check(payload(knx.GA_OUT_FX,{5}),"KNX publishes the MCP effect");
+  check(strip.segments[0].colors[0]==RGBW32(55,66,77,99) && strip.segments[0].mode==50,"selected segment is untouched");
+
+  sentDatagrams.clear();
+  call("brightness",R"({"brightness":50})");
+  check(bri==128 && notifiedColor[3]==11 && notifiedEffect==5,"MCP brightness notifies using main color and effect");
+  call("status","{}");
+  check(content["on"]==true && content["brightness255"]==128 && content["brightness"]==50,"MCP reports settled brightness");
+  knx.scheduleStatePublish(); flush(knx);
+  check(payload(knx.GA_OUT_BRI,{128}) && !packet(knx.GA_OUT_RGBW),"MCP brightness sends only changed KNX state");
+  call("power",R"({"state":"off"})");
+  check(!bri && briLast==128 && colPri[3]==11 && effectCurrent==5,"MCP power keeps the same notification source");
+  call("effect",R"({"effect":7})");
+  check(!bri && main.mode==7 && notifiedEffect==7,"changing effects while off preserves power");
+  call("power",R"({"state":"on"})");
+  check(bri==128 && main.colors[0]==RGBW32(9,4,2,11),"power on restores brightness without touching RGBW");
+
+  receive(knx.GA_IN_RGBW,{10,20,30,0,0,0});
+  call("status","{}");
+  check(content["color"]["r"]==10 && content["color"]["w"]==0,"MCP reads a KNX write immediately, including zero white");
+  call("color",R"({"r":255,"g":0,"b":1})");
+  check(main.colors[0]==RGBW32(255,0,1,0),"a stale rendered white cannot turn on the main white channel");
+  const unsigned before = stateUpdates;
+  const uint32_t beforeColor = main.colors[0];
+  call("color",R"({"r":256,"g":0,"b":1})");
+  check(content["success"]==false && stateUpdates==before && main.colors[0]==beforeColor,"invalid RGB is rejected");
+
+  strip.main = 0;
+  strip.getMainSegment().setColor(0,RGBW32(21,22,23,255));
+  stateUpdated(CALL_MODE_DIRECT_CHANGE);
+  call("status","{}");
+  check(content["color"]["r"]==21 && content["color"]["w"]==255,"MCP follows the current main segment after a WLED update");
+  call("power",R"({"state":"off"})");
+  call("color",R"({"r":0,"g":0,"b":0})");
+  check(!bri && strip.segments[0].colors[0]==RGBW32(0,0,0,255),"RGB keeps power off and preserves full white");
+  call("status","{}");
+  check(content["on"]==false && content["color"]["w"]==255,"MCP retains white in status while off");
+}
+
+#include "license_warning.inc"
+#include "temperature.inc"
+
+// Inject partial and total failures at sendto(), after routing and payload encoding.
+static void testStateRecovery() {
+  reset(); KnxIpUsermod m; configure(m);
+  m.GA_OUT_PRE = 0x110C;
+  prime(m);
+  failAddress = m.GA_OUT_RGBW;
+  receive(m.GA_IN_RGBW,{1,2,3,4,0,0}); flush(m);
+  check(KNX.txErrors() == 1 && payload(m.GA_OUT_RGB,{1,2,3}) && !packet(m.GA_OUT_RGBW),
+        "one failed composite leaves other outputs delivered");
+  sentDatagrams.clear(); failAddress = 0;
+  for (unsigned i = 0; i < 3; ++i) {
+    testMillis += 300; m.scheduleStatePublish(); m.processPendingState();
+  }
+  check(sentDatagrams.empty(),"unchanged UI scans do not bypass retry delay");
+  testMillis += 100; m.processPendingState();
+  check(sentDatagrams.size() == 1 && payload(m.GA_OUT_RGBW,{1,2,3,4,0,0}),"only failed RGBW is retried");
+  sentDatagrams.clear(); testMillis += 2000; m.scheduleStatePublish(); m.processPendingState();
+  check(sentDatagrams.empty() && !m._txScheduled,"successful retry goes idle");
+
+  failSend = true;
+  receive(m.GA_IN_RGBW,{8,9,10,11,0,0});
+  bri = 0; currentPreset = 9; strip.getMainSegment().mode = 7;
+  m.scheduleStatePublish(); flush(m);
+  check(m._txScheduled && sentDatagrams.empty(),"complete local failure keeps pending state");
+  testMillis += 1000; m.processPendingState();
+  const auto errors = KNX.txErrors();
+  m.processPendingState();
+  check(m._txScheduled && KNX.txErrors() == errors,"persistent error cannot spin in loop");
+  failSend = false;
+  strip.getMainSegment().colors[0] = RGBW32(45,2,3,4);
+  currentPreset = 10; m.scheduleStatePublish();
+  testMillis += 1000; m.processPendingState();
+  check(alarmPacket(m.GA_OUT_PWR,false) && payload(m.GA_OUT_BRI,{0}) && payload(m.GA_OUT_FX,{7}) &&
+        payload(m.GA_OUT_PRE,{10}),"power, brightness, effect and latest preset recover");
+  check(payload(m.GA_OUT_R,{45}) && payload(m.GA_OUT_RGBW,{45,2,3,4,0,0}) && !m._txScheduled,
+        "retries use live channels and the latest composite");
+
+  sentDatagrams.clear(); testMillis = UINT32_MAX - m.txRateLimitMs + 1;
+  bri = 255; m.scheduleStatePublish();
+  m.processPendingState();
+  check(sentDatagrams.empty(),"wrapped deadline does not fire early");
+  testMillis = 0; KNX._running = false; m.processPendingState();
+  check(m._txScheduled && sentDatagrams.empty(),"offline deadline keeps queued changes");
+  KNX._running = true; m.processPendingState();
+  check(payload(m.GA_OUT_BRI,{255}) && alarmPacket(m.GA_OUT_PWR,true),"deadline at zero survives rollover");
+  sentDatagrams.clear(); m.requestStateRefresh(); flush(m);
+  check(payload(m.GA_OUT_RGBW,{45,2,3,4,0,0}) && payload(m.GA_OUT_FX,{7}) && payload(m.GA_OUT_PRE,{10}) &&
+        payload(m.GA_OUT_BRI,{255}),"rejoin refreshes even completely unchanged central outputs");
+
+  sentDatagrams.clear(); bri = 100; m.scheduleStatePublish();
+  strip.getMainSegment().colors[0] = RGBW32(56,2,3,4);
+  flush(m); m.scheduleStatePublish(); flush(m);
+  check(payload(m.GA_OUT_R,{56}),"unrelated brightness flush does not hide a later UI color");
+  sentDatagrams.clear(); bri = 128; m.scheduleStatePublish();
+  bri = 255; flush(m);
+  check(payload(m.GA_OUT_BRI,{255}),"deadline includes a late UI edit before the next scan");
+  sentDatagrams.clear(); bri = 128; m.scheduleStatePublish(); flush(m);
+  check(payload(m.GA_OUT_BRI,{128}),"return to the initially queued brightness still publishes");
+  sentDatagrams.clear(); currentPreset = 4; m.scheduleStatePublish();
+  m.onKnxPreset(22); // The host applyPreset boundary does not confirm this request.
+  flush(m);
+  check(payload(m.GA_OUT_PRE,{4}),"only an applied preset is reported");
+}
+
+// Exercise real GA registration, routing callbacks, WLED setters and DPT output encoding.
+static void testSegmentFeedback() {
+  reset(); KnxIpUsermod m; configure(m);
+  m.segmentOffsetL = 4; m.segmentOffsetM = 0; m.segmentOffsetN = 0;
+  m.registerSegmentKOs();
+  check(m.numSegments == 2,"valid two-segment GA plan");
+  if (m.numSegments != 2) return;
+  const uint16_t power = m.GA_SEG_OUT_PWR[1], brightness = m.GA_SEG_OUT_BRI[1], effect = m.GA_SEG_OUT_FX[1];
+  check(power == 0x3001 && brightness == 0x3002 && effect == 0x310B,"existing offset maps independent OUT addresses");
+  m.requestStateRefresh(); flush(m);
+  check(alarmPacket(power,true) && payload(brightness,{255}) && payload(effect,{0}),"initial segment snapshot");
+  Segment& seg = strip.segments[1];
+  seg.selected = false;
+  sentDatagrams.clear();
+  receive(m.GA_SEG_IN_PWR[1],{0},true); flush(m);
+  check(!seg.on && notificationModes.size() == 1 && interfaceUpdateCallMode == CALL_MODE_DIRECT_CHANGE &&
+        alarmPacket(power,false) && sentDatagrams.size() == 1,"independent power reaches UI and only its OUT");
+  sentDatagrams.clear(); failAddress = brightness;
+  receive(m.GA_SEG_IN_BRI[1],{128}); receive(m.GA_SEG_IN_FX[1],{7}); flush(m);
+  check(seg.on && seg.opacity == 128 && seg.mode == 7 && notificationModes.size() == 3 && notifiedEffect == 7,
+        "non-selected segment brightness and effect notify WLED");
+  check(bri == 100 && strip.getMainSegment().mode == 50 && sentDatagrams.size() == 2 &&
+        alarmPacket(power,true) && payload(effect,{7}),"independent changes do not overwrite central feedback");
+  sentDatagrams.clear(); failAddress = 0;
+  testMillis += 1000; m.processPendingState();
+  check(sentDatagrams.size() == 1 && payload(brightness,{128}),"only failed segment brightness retries");
+  sentDatagrams.clear();
+  receive(m.GA_SEG_IN_FX[1],{7}); receive(m.GA_SEG_IN_FX[1],{255}); flush(m);
+  check(seg.mode == 7 && sentDatagrams.empty() && notificationModes.size() == 3,"invalid and identical effects are quiet");
+  seg.setOpacity(0); seg.setMode(12);
+  m.scheduleStatePublish(); flush(m);
+  check(payload(brightness,{0}) && payload(effect,{12}) && !packet(power),"UI changes preserve independent zero opacity and on-bit");
+  sentDatagrams.clear(); seg.active = false; m.scheduleStatePublish();
+  receive(m.GA_SEG_IN_FX[1],{3}); flush(m);
+  check(seg.mode == 12 && sentDatagrams.empty(),"inactive segment is not controlled or published");
+  seg.active = true; m.scheduleStatePublish(); flush(m);
+  check(sentDatagrams.size() == 3 && payload(effect,{12}),"reactivated segment refreshes independently");
+  sentDatagrams.clear(); strip.main = 1; m.requestStateRefresh(); flush(m);
+  check(payload(m.GA_OUT_FX,{12}) && payload(effect,{12}) && payload(m.GA_OUT_BRI,{99}) &&
+        payload(brightness,{0}),"central brightness stays global when main segment changes");
+  sentDatagrams.clear(); m.scheduleStatePublish(); flush(m);
+  check(sentDatagrams.empty(),"no feedback loop for stable segments");
+  m.clearSegmentKOs();
+
+  strip.count = 3;
+  m.registerSegmentKOs();
+  check(m.numSegments == 3,"runtime segment expansion reuses the offset plan");
+  if (m.numSegments != 3) return;
+  m.requestStateRefresh(); flush(m);
+  check(packet(m.GA_SEG_OUT_PWR[1]) && !packet(m.GA_SEG_OUT_PWR[2]),"refresh paces independent segments across loops");
+  sentDatagrams.clear(); m.processPendingState();
+  check(sentDatagrams.size() == 3 && alarmPacket(m.GA_SEG_OUT_PWR[2],true) && payload(m.GA_SEG_OUT_BRI[2],{255}) &&
+        payload(m.GA_SEG_OUT_FX[2],{0}),"second independent segment receives a complete snapshot");
+  sentDatagrams.clear();
+  failAddress = m.GA_SEG_OUT_FX[1];
+  receive(m.GA_SEG_IN_FX[1],{14}); receive(m.GA_SEG_IN_FX[2],{15}); flush(m); m.processPendingState();
+  // Segment one is still the main segment, so its central effect must also reach the bus.
+  check(sentDatagrams.size() == 2 && payload(m.GA_OUT_FX,{14}) && payload(m.GA_SEG_OUT_FX[2],{15}) &&
+        !packet(m.GA_SEG_OUT_FX[1]),"one failed address does not starve central or later segment feedback");
+  failAddress = 0; sentDatagrams.clear();
+  testMillis += 1000; m.processPendingState(); m.processPendingState();
+  check(sentDatagrams.size() == 1 && payload(m.GA_SEG_OUT_FX[1],{14}),"successful second segment is not duplicated");
+  m.clearSegmentKOs();
+}
+
 int main() {
+  testStateRecovery();
+  testSegmentFeedback();
+  testLicenseWarning();
+  testTemperature();
   testColorPersistence(); testOutputModes(); testMainSegment(); testEnhancedDimming(); testCoalescingAndStops();
   testCoreCompatibility(); testLogicalLightingFeedback(); testFeedbackAndGuards();
-  std::printf("KNX/WLED production integration: %u checks, %u failures\n",checks,failures);
+  testMcpMainSegment();
+  std::printf("KNX/WLED/MCP production integration: %u checks, %u failures\n",checks,failures);
   return failures?1:0;
 }
 // AI: end

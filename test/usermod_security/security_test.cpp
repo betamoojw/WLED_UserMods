@@ -12,11 +12,12 @@
 
 static String capturedEndpoint;
 static std::vector<String> sentMessages;
-static unsigned beginCalls=0;
+static unsigned beginCalls=0, endCalls=0;
 WebSocketMCP::WebSocketMCP() = default;
 WebSocketMCP::~WebSocketMCP() = default;
 bool WebSocketMCP::begin(const char* endpoint, ConnectionCallback cb) { capturedEndpoint=endpoint; ++beginCalls; connectionCallback=cb; return true; }
-void WebSocketMCP::end() { connected=false; }
+// Record whether disabling the module asks the transport to stop.
+void WebSocketMCP::end() { connected=false; ++endCalls; }
 void WebSocketMCP::loop() {}
 bool WebSocketMCP::isConnected() { return connected; }
 bool WebSocketMCP::sendMessage(const String& message) { sentMessages.push_back(message); return true; }
@@ -68,6 +69,28 @@ static void assertSafeLog() {
   }
 }
 
+// Exercise the settings POST loop, including hidden type fields and repeated array names.
+static void formChecks() {
+  struct Form {
+    std::vector<std::pair<String, String>> fields;
+    size_t args() const { return fields.size(); }
+    String argName(size_t i) const { return fields[i].first; }
+    String arg(size_t i) const { return fields[i].second; }
+  } form{{
+    {"Xiaozhi_MCP:MCP Endpoint","text"}, {"Xiaozhi_MCP:MCP Endpoint","wss://example.invalid/?token=SYNTHETIC_ENDPOINT"},
+    {"Test:Nested:SYNTHETIC_PEER","text"}, {"Test:Nested:SYNTHETIC_PEER","QQQQQQQQ"},
+    {"Test:Values[]","584231"}, {"Test:Values[]","3,5"}
+  }};
+  auto* request = &form;
+  pDoc->clear();
+#include "production_um_form.inc"
+  check(um["Xiaozhi_MCP"]["MCP Endpoint"]==form.arg(1) && um["Test"]["Nested"]["SYNTHETIC_PEER"]==form.arg(3),
+        "form preserves credential fields");
+  check(um["Test"]["Values"][0]==584231 && um["Test"]["Values"][1]==3.5,"form preserves numeric arrays");
+  check(capturedLog.find("584231")==std::string::npos,"form omits array values from diagnostics");
+  assertSafeLog();
+}
+
 static void licenseChecks() {
   const std::string key(42,'Q');
   struct Case { std::string data; int status; };
@@ -96,10 +119,66 @@ static void licenseChecks() {
   testMillis=60000; trial.loop(); check(trial.counter==0,"strict polling boundary retained");
   testMillis=61000; trial.loop(); check(trial.counter==1 && trial.trialMinsLeft==59,"first unlicensed interval");
   for (int i=1;i<60;++i) { testMillis+=61000; trial.loop(); }
-  check(trial.rebootRequested && resets==0 && colorCalls==1,"warning precedes reboot");
+  check(trial.rebootRequested && resets==0 && stateCalls==1 && !colorCalls,"main segment warning precedes reboot");
   setFile(key); testMillis+=61000; trial.loop();
   check(resets==1 && trial.devKeyStatus==0,"pending reboot ordering retained");
   assertSafeLog();
+}
+
+// A valid interval pauses trial accounting, including across timer rollover.
+static void licenseRecoveryChecks() {
+  testMillis = std::numeric_limits<unsigned long>::max() - 30000;
+  setFile("");
+  License_Mgnt trial;
+  trial.setup();
+  testMillis += 60999;
+  trial.loop();
+  check(trial.counter==0,"no license check before rollover deadline");
+  ++testMillis;
+  trial.loop();
+  check(trial.counter==1 && trial.trialMinsLeft==59,"unlicensed interval counted across rollover");
+  setFile(getDeviceKey().c_str());
+  testMillis += 61000;
+  trial.loop();
+  check(trial.devKeyStatus==0 && trial.counter==1 && !trial.rebootRequested,"valid interval pauses trial");
+  setFile("");
+  testMillis += 61000;
+  trial.loop();
+  check(trial.counter==2 && trial.trialMinsLeft==58 && !trial.rebootRequested,"trial resumes without resetting");
+}
+
+// Only the transport boundary is fake. The module controls startup and retry timing.
+static void mcpRecoveryChecks() {
+  Xiaozhi_MCP client;
+  client.isEnabled = true;
+  client.mcpEndpoint = "wss://example.invalid/mcp";
+  WLEDNetwork.up = false;
+  testMillis = 0;
+  const unsigned starts = beginCalls, stops = endCalls;
+  client.setup();
+  testMillis = 61000;
+  client.loop();
+  check(!client.isSetupDone && beginCalls==starts,"MCP stays idle while offline");
+  WLEDNetwork.up = true;
+  testMillis += 60999;
+  client.loop();
+  check(beginCalls==starts,"MCP respects the retry deadline");
+  ++testMillis;
+  client.loop();
+  check(client.isSetupDone && beginCalls==starts+1,"MCP starts once after network recovery");
+  testMillis += 61000;
+  client.loop();
+  check(beginCalls==starts+1,"MCP delegates an active connection to its transport");
+  client.isEnabled = false;
+  client.loop();
+  client.loop();
+  check(!client.isSetupDone && endCalls==stops+1,"disable stops the transport once");
+  client.isEnabled = true;
+  testMillis += 61000;
+  client.loop();
+  check(client.isSetupDone && beginCalls==starts+2,"MCP can restart after disable");
+  client.isEnabled = false;
+  client.loop();
 }
 
 static void mcpChecks() {
@@ -191,7 +270,10 @@ static void recoveryDumpChecks() {
 }
 
 int main() {
-  licenseChecks(); mcpChecks(); httpChecks(); assertSafeLog();
+  formChecks();
+  licenseChecks(); licenseRecoveryChecks();
+  mcpChecks(); mcpRecoveryChecks();
+  httpChecks(); assertSafeLog();
 #ifdef WLED_DEBUG
   check(capturedLog.find("Device key is valid")!=std::string::npos,"debug diagnostics are exercised");
   check(capturedLog.find("Received tool call request")!=std::string::npos,"RPC debug path is exercised");

@@ -13,7 +13,7 @@
 // Record calls crossing into WLED; do not emulate its state or rendering engine.
 #ifdef KNX_GA_TEST
 #include "../../../wled00/src/dependencies/json/ArduinoJson-v6.h"
-#else
+#elif !defined(KNX_INTEGRATION_TEST)
 class JsonObject {};
 #endif
 class Usermod {
@@ -40,11 +40,28 @@ struct Segment {
   uint32_t colors[3]{};
   uint8_t cct = 127, mode = 0;
   uint8_t speed = 0, intensity = 0, palette = 0;
-  bool active = true, selected = true;
+  bool active = true;
+#ifdef KNX_INTEGRATION_TEST
+  // FX.h option layout and renderer boundaries for the actual FX_fcn.cpp setters.
+  union {
+    uint16_t options = 1 | (1 << SEG_OPTION_ON);
+    struct { bool selected : 1; bool reverse : 1; bool on : 1; };
+  };
+  uint8_t opacity = 255, custom1 = 0, custom2 = 0, custom3 = 0, _default_palette = 0;
+  int check1 = 0, check2 = 0, check3 = 0, map1D2D = 0, soundSim = 0;
+  bool mirror = false, reverse_y = false, mirror_y = false;
+  void startTransition(unsigned, unsigned) {}
+  void markForReset() { ++modeWrites; }
+  Segment& setOpacity(uint8_t);
+  Segment& setOption(uint8_t, bool);
+  Segment& setMode(uint8_t, bool = false);
+#else
+  bool selected = true;
+  void setMode(uint8_t value) { stateChanged |= mode != value; mode = value; ++modeWrites; }
+#endif
   static inline uint32_t renderedColor;
   static uint32_t getCurrentColor(unsigned) { return renderedColor; }
   void setColor(unsigned i, uint32_t color) { stateChanged |= colors[i] != color; colors[i] = color; ++colorWrites; }
-  void setMode(uint8_t value) { stateChanged |= mode != value; mode = value; ++modeWrites; }
   void setCCT(uint16_t value) { stateChanged |= cct != value; cct = uint8_t(value); }
   void setPalette(uint8_t value) { stateChanged |= palette != value; palette = value; }
   bool isActive() const { return active; }
@@ -52,7 +69,7 @@ struct Segment {
 };
 #define SEGCOLOR(x) Segment::getCurrentColor(x)
 struct Strip {
-  Segment segments[2];
+  Segment segments[3];
   unsigned main = 0;
   unsigned firstSelected = 0, count = 2, transition = 0;
   uint8_t powerFlags = 0;
@@ -64,8 +81,14 @@ struct Strip {
   unsigned getTransition() { return transition; }
   void setTransition(unsigned value) { transition = value; }
   unsigned getModeCount() { return 200; }
+  const char* getModeData(unsigned) { return "Test effect"; }
+  // The effect catalog and last value sent to the LED driver are host boundaries.
+  const char* getEffectName(unsigned) const { return "Test effect"; }
+  // Read the last output independently of the requested global brightness.
+  uint8_t getBrightness() const { return lastBrightness16 >> 8; }
+  uint16_t lastBrightness16 = 0;
   void setBrightness(uint8_t) { ++brightnessWrites; }
-  void setBrightness16(uint16_t) { ++brightnessWrites; }
+  void setBrightness16(uint16_t value) { lastBrightness16 = value; ++brightnessWrites; }
   void trigger() {}
   void setPowerFlag(uint8_t value) { powerFlags |= value; }
   void clearPowerFlag(uint8_t value) { powerFlags &= ~value; }

@@ -70,7 +70,8 @@ bool KnxIpCore::begin() {
     return false;
   }
 
-  IPAddress localIP = KnxNetworkInterface::localIP();
+  const IPAddress localIP = KnxNetworkInterface::localIP();
+  if (!localIP || uint32_t(localIP) == UINT32_MAX) return false;
   KNX_UDP_LOG("Local IP: %s", localIP.toString().c_str());
 
   // Create UDP socket
@@ -106,12 +107,11 @@ bool KnxIpCore::begin() {
   in_addr maddr{};
   maddr.s_addr = inet_addr("224.0.23.12"); // KNX group
   in_addr ifaddr{};
-  ifaddr.s_addr = inet_addr(KnxNetworkInterface::localIP().toString().c_str());
-  _lastIfAddr = ifaddr;
+  ifaddr.s_addr = uint32_t(localIP);
 
-  KNX_UDP_LOG("Joining multicast 224.0.23.12 on interface %s", KnxNetworkInterface::localIP().toString().c_str());
+  KNX_UDP_LOG("Joining multicast 224.0.23.12 on interface %s", localIP.toString().c_str());
 
-  // Join multicast group on all interfaces (or use ifaddr here if you prefer)
+  // A bound socket alone cannot receive KNX routing multicast.
   ip_mreq mreq{};
   mreq.imr_multiaddr = maddr;
   mreq.imr_interface = ifaddr;
@@ -119,6 +119,8 @@ bool KnxIpCore::begin() {
     _rxErrors++;
     KNX_UDP_LOG("ERROR: IP_ADD_MEMBERSHIP failed errno=%d", errno);
     KNX_LOG("begin(): IP_ADD_MEMBERSHIP failed errno=%d", errno);
+    end();
+    return false;
   } else {
     KNX_UDP_LOG("Successfully joined multicast group");
   }
@@ -133,6 +135,9 @@ bool KnxIpCore::begin() {
   if (::setsockopt(_sock, IPPROTO_IP, IP_MULTICAST_IF, &ifaddr, sizeof(ifaddr)) < 0) {
     KNX_UDP_LOG("ERROR: IP_MULTICAST_IF failed errno=%d", errno);
     KNX_LOG("begin(): IP_MULTICAST_IF failed errno=%d", errno);
+    _rxErrors++;
+    end();
+    return false;
   } else {
     KNX_UDP_LOG("Multicast interface set successfully");
   }
@@ -142,24 +147,31 @@ bool KnxIpCore::begin() {
   _mcastAddr.sin_port = htons(KNX_IP_UDP_PORT);
   _mcastAddr.sin_addr = maddr;
 
-  // Non-blocking
-  fcntl(_sock, F_SETFL, O_NONBLOCK);
+  // A blocking recvfrom() would stall the WLED loop until the next telegram.
+  if (fcntl(_sock, F_SETFL, O_NONBLOCK) < 0) {
+    _rxErrors++;
+    KNX_LOG("begin(): non-blocking mode failed errno=%d", errno);
+    end();
+    return false;
+  }
 
   KNX_LOG("begin(): joined %u.%u.%u.%u:%u (sock=%d)",
           _maddr[0], _maddr[1], _maddr[2], _maddr[3],
           (unsigned)KNX_IP_UDP_PORT, _sock);
 
+  _lastIfAddr = ifaddr;
   _running = true;
   KNX_UDP_LOG("KnxIpCore::begin() completed successfully, running=%d", _running);
   return true;
 }
 
 void KnxIpCore::end() {
-  if (!_running) return;
+  // Also close sockets whose multicast setup failed before _running was set.
   if (_sock >= 0) {
     ::close(_sock);
     _sock = -1;
   }
+  _lastIfAddr = {};
   _running = false;
 }
 
@@ -172,10 +184,11 @@ bool KnxIpCore::rejoinMulticast() {
   in_addr maddr{};
   inet_aton("224.0.23.12", &maddr);
   in_addr ifaddr{};
-  inet_aton(KnxNetworkInterface::localIP().toString().c_str(), &ifaddr);
+  ifaddr.s_addr = uint32_t(KnxNetworkInterface::localIP());
+  if (!KnxNetworkInterface::isConnected() || !ifaddr.s_addr || ifaddr.s_addr == UINT32_MAX) return false;
 
-  // If interface changed, drop old membership first to avoid stale IGMP state
-  if (_lastIfAddr.s_addr != 0 && _lastIfAddr.s_addr != ifaddr.s_addr) {
+  // Drop the previous membership even on a same-address configuration refresh.
+  if (_lastIfAddr.s_addr != 0) {
     ip_mreq drop{};
     drop.imr_multiaddr = maddr;
     drop.imr_interface = _lastIfAddr;
@@ -200,7 +213,7 @@ bool KnxIpCore::rejoinMulticast() {
   // Pin outgoing multicast to Wi-Fi STA again (some drivers reset on config changes)
   if (::setsockopt(_sock, IPPROTO_IP, IP_MULTICAST_IF, &ifaddr, sizeof(ifaddr)) < 0) {
     KNX_LOG("rejoinMulticast(): IP_MULTICAST_IF failed errno=%d", errno);
-    // not fatal – continue
+    return false;
   }
   _lastIfAddr = ifaddr;
 
