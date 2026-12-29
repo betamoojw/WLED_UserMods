@@ -86,6 +86,11 @@ def main():
             write_network_fixture(root, directory)
         if "integration_test.cpp" in sources:
             write_mcp_fixture(root, directory)
+            write_fixture(directory / "nightlight_production.inc", (
+                (root / "wled00/FX.h", "#define FX_MODE_STATIC ", "\n"),
+                (root / "wled00/FX.h", "#define FX_MODE_SUNRISE ", "\n"),
+                (root / "wled00/led.cpp", "static unsigned long lastNlUpdate;", None),
+            ))
             knx = root / "usermods/KNX_IP/usermod_knx_ip.cpp"
             write_fixture(directory / "segment_production.inc", (
                 (root / "wled00/FX.h", "#define DEFAULT_SPEED ", "#ifndef MIN"),

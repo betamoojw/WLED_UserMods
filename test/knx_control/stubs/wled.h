@@ -86,6 +86,7 @@ struct Strip {
   unsigned firstSelected = 0, count = 2, transition = 0;
   uint8_t powerFlags = 0;
   Segment& getMainSegment() { return segments[main]; }
+  Segment& getFirstSelectedSeg() { return segments[firstSelected]; }
   Segment& getSegment(unsigned i) { return segments[i]; }
   unsigned getMainSegmentId() { return main; }
   unsigned getFirstSelectedSegId() { return firstSelected; }
@@ -123,10 +124,11 @@ template<class T> T constrain(T value, T lo, T hi) { return std::clamp(value,lo,
 inline int32_t briOld16;
 inline uint16_t briT16, briMultiplier = 100, transitionDelay;
 inline uint8_t currentPreset, interfaceUpdateCallMode, nightlightMode, nightlightTargetBri, briNlT;
+inline uint8_t nightlightDelayMins, macroNl;
 inline uint8_t blendingStyle = TRANSITION_FADE;
 inline bool nodeBroadcastEnabled, realtimeOverride, realtimeMode, arlsForceMaxBri;
-inline bool jsonTransitionOnce, transitionActive, nightlightActive, nightlightActiveOld;
-inline unsigned long transitionStartTime, nightlightDelayMs, nightlightStartTime, lastInterfaceUpdate;
+inline bool jsonTransitionOnce, nightlightActive, nightlightActiveOld;
+inline unsigned long nightlightDelayMs, nightlightStartTime, lastInterfaceUpdate;
 inline std::vector<uint8_t> notificationModes;
 inline uint8_t notifiedColor[4], notifiedEffect;
 inline void notify(uint8_t mode) {

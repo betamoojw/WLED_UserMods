@@ -1,5 +1,9 @@
 #include "wled.h"
 
+// Nightlight update timing and starting color are local to handleNightlight().
+static unsigned long lastNlUpdate;
+static byte colNlT[] = { 0, 0, 0, 0 };
+
 void handleNightlight() {
   unsigned long now = millis();
   if (now < 100 && lastNlUpdate > 0) lastNlUpdate = 0; // take care of millis() rollover

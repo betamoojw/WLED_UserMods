@@ -4,6 +4,10 @@
  * LED methods
  */
 
+// Shared by handleBriChange() and handleTransitions() within this file.
+static bool transitionActive = false;
+static unsigned long transitionStartTime;
+
  // applies chosen setment properties to legacy values
 void setValuesFromSegment(uint8_t s) {
   const Segment& seg = strip.getSegment(s);

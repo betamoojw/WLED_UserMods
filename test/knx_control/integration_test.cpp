@@ -20,6 +20,7 @@
 #include "../../usermods/Xiaozhi_MCP/WebSocketMCP.h"
 #undef private
 #include "../../wled00/src/led_state.cpp"
+#include "nightlight_production.inc"
 #include "../../usermods/KNX_IP/knx_color_control.cpp"
 #include "../../usermods/KNX_IP/knx_state.cpp"
 #include "../../usermods/KNX_IP/esp-knx-ip-routing.cpp"
@@ -257,6 +258,37 @@ static void testCoreCompatibility() {
   colorUpdated(CALL_MODE_DIRECT_CHANGE);
   check(strip.segments[0].colors[0]==RGBW32(11,12,13,14) &&
         strip.segments[1].colors[0]==RGBW32(11,12,13,14),"legacy colorUpdated still applies to all selected segments");
+}
+
+// Drive both LED state files with a KNX command in the middle of a nightlight fade.
+static void testNightlightDimming() {
+  reset(); KnxIpUsermod m; configure(m);
+  nightlightMode = NL_MODE_FADE;
+  nightlightDelayMins = 1;
+  nightlightTargetBri = 0;
+  nightlightActive = true;
+  handleNightlight();
+  testMillis += 30000;
+  handleNightlight();
+  check(bri == 50, "nightlight reaches half brightness before KNX input");
+
+  strip.setTransition(1000);
+  receive(m.GA_IN_BRI_REL, {15}, true);
+  check(bri == 53 && nightlightDelayMs == 30000 && nightlightStartTime == testMillis,
+        "KNX dimming keeps the remaining nightlight duration");
+  testMillis += 500;
+  handleTransitions();
+  check(strip.lastBrightness16 > (50u << 8) && strip.lastBrightness16 < (53u << 8),
+        "brightness transition advances after the KNX step");
+  testMillis += 500;
+  handleTransitions();
+  check(strip.getBrightness() == 53 && !transitionActive, "KNX transition reaches the target");
+  testMillis += 14000;
+  handleNightlight();
+  check(bri == 26, "nightlight resumes from the KNX brightness");
+  testMillis += 15000;
+  handleNightlight();
+  check(!nightlightActive && bri == 0 && briLast == 53, "nightlight ends on time and retains the new on level");
 }
 
 // Exercise the logical contract with a transition still in flight and stale rendered pixels.
@@ -546,6 +578,7 @@ int main() {
   testColorPersistence(); testOutputModes(); testMainSegment(); testEnhancedDimming(); testCoalescingAndStops();
   testCoreCompatibility(); testLogicalLightingFeedback(); testFeedbackAndGuards();
   testMcpMainSegment();
+  testNightlightDimming();
   std::printf("KNX/WLED/MCP production integration: %u checks, %u failures\n",checks,failures);
   return failures?1:0;
 }
